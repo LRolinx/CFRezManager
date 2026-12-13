@@ -414,6 +414,12 @@ dotnet run --project .\CFRezManager.csproj -- --decode-cfg --root "C:\Extracted\
 - `--scan-cfg`: scan CFG files, extract texture references, and write TXT/CSV reports.
 - `--decode-cfg`: retry failed CFG files, export recovered text or binary previews, and classify high-entropy configs.
 
+## v1.2.10 Changes
+
+- WAV, WAVE, MP3 and OGG exports now remove LZMA compression by default. Fixed OGG codec detection.
+- Export FMOD BANK tracks individually. Audio and BANK each have a source file option. If a track fails, the original bank is also saved.
+- Added texture mappings for Atlas and Sisterhood BattleRoyal models and improved arm and backpack texture exports.
+
 ## v1.2.6 Changes
 
 - Added CFT-to-XLSX export through the context menu and command line, with actual row data in text previews. All values in the current 900-row, 70-column CharacterType sample, including RecordId, match the source and pass XLSX schema validation.

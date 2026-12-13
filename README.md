@@ -418,6 +418,12 @@ dotnet run --project .\CFRezManager.csproj -- --decode-cfg --root "C:\Extracted\
 - `--scan-cfg`：扫描 CFG，提取贴图引用，输出 TXT/CSV 报告。
 - `--decode-cfg`：重试失败 CFG，导出可还原文本或二进制预览图，并分类高熵配置。
 
+## v1.2.10 更新
+
+- WAV、WAVE、MP3 和 OGG 默认解开 LZMA 压缩后导出，修复 OGG 编码识别问题。
+- FMOD BANK 支持分轨导出。普通音频和 BANK 可分别选择保留源文件，部分音轨失败时会额外保留原 BANK。
+- 补充 Atlas、Sisterhood BattleRoyal 等模型的贴图映射，改进双阵营手臂和背包贴图导出。
+
 ## v1.2.6 更新
 
 - 新增 CFT → XLSX 导出入口和命令行，文本预览显示实际行数据。当前 CharacterType 样本的 900 行、70 列（含 RecordId）已逐值核对，并通过 XLSX 结构校验。

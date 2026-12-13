@@ -62,6 +62,16 @@ jobs:
           body: |
             CF Rez Manager ${{ github.ref_name }}
 
+            ## v1.2.10 更新 / Highlights
+
+            - WAV、WAVE、MP3 和 OGG 默认解开 LZMA 压缩后导出，修复 OGG 编码识别问题。
+            - FMOD BANK 支持分轨导出。普通音频和 BANK 可分别选择保留源文件，部分音轨失败时会额外保留原 BANK。
+            - 补充 Atlas、Sisterhood BattleRoyal 等模型的贴图映射，改进双阵营手臂和背包贴图导出。
+
+            - WAV, WAVE, MP3 and OGG exports now remove LZMA compression by default. Fixed OGG codec detection.
+            - Export FMOD BANK tracks individually. Audio and BANK each have a source file option. If a track fails, the original bank is also saved.
+            - Added texture mappings for Atlas and Sisterhood BattleRoyal models and improved arm and backpack texture exports.
+
             ## v1.2.9 更新 / Highlights
 
             - 多份同路径贴图必须全部可解码、尺寸与 BGRA 像素一致才共享；修正只检查 MD5 后选取第一份副本的问题，并阻止本地回退掩盖已发现的冲突。
