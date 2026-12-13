@@ -187,7 +187,7 @@ public partial class MainWindow : Window
         ExplorerItem Item,
         string SourceRelativePath,
         string OutputRelativePath,
-        bool DecodeImageToPng);
+        ResourceExportMode Mode);
     private readonly record struct ExtractionBatchResult(int DecodedImageCount, int DecodeFallbackCount);
     private readonly record struct ModelObjExportProgress(int Completed, int Total, string FileName);
     private readonly record struct ModelObjExportJob(ExplorerItem Item, string RelativePath);
@@ -301,6 +301,7 @@ public partial class MainWindow : Window
             ["ExtractingStart"] = ("正在使用 {1} 个线程导出 {0:N0} 个文件...", "Extracting {0:N0} files with {1} workers..."),
             ["ExtractingProgress"] = ("正在导出 {0:N0}/{1:N0}: {2}", "Extracting {0:N0}/{1:N0}: {2}"),
             ["ExtractedResult"] = ("已将 {0:N0} 个文件导出到 {1}", "Extracted {0:N0} files to {1}"),
+            ["AudioExportSamePath"] = ("请将音频导出到其他目录，以免覆盖源文件。", "Choose another export folder to avoid overwriting the source audio."),
             ["ExtractedResultWithImages"] = ("已将 {0:N0} 个文件导出到 {1}；解码图片 {2:N0} 个，解码失败并保留源文件 {3:N0} 个", "Extracted {0:N0} files to {1}; decoded {2:N0} images, kept {3:N0} source files after decode was not applicable or failed"),
             ["ExtractFailed"] = ("导出失败", "Extract failed"),
             ["ScanningRezArchives"] = ("正在扫描 REZ 资源包...", "Scanning REZ archives..."),
@@ -522,7 +523,7 @@ public partial class MainWindow : Window
     private void SettingsWindow_ExportSettingsRequested(object? sender, EventArgs e)
     {
         Window owner = sender as Window ?? this;
-        SelectImageExportOptions(owner, continueExport: false);
+        SelectResourceExportOptions(owner, continueExport: false);
     }
 
     private async void SettingsWindow_ClearThumbnailCacheRequested(object? sender, EventArgs e)
@@ -889,10 +890,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        ImageExportOptions? imageExportOptions = _settings.SkipImageExportOptionsDialog
-            ? ImageExportOptions.FromSettings(_settings.ImageExportModes)
-            : SelectImageExportOptions(this, continueExport: true);
-        if (imageExportOptions is null)
+        ResourceExportOptions? exportOptions = _settings.SkipImageExportOptionsDialog
+            ? ResourceExportOptions.FromSettings(_settings.ImageExportModes)
+            : SelectResourceExportOptions(this, continueExport: true);
+        if (exportOptions is null)
         {
             return;
         }
@@ -912,7 +913,7 @@ public partial class MainWindow : Window
 
             await Task.Run(() => LoadItemsForExtraction(items));
 
-            List<ExtractionJob> jobs = BuildExtractionJobs(items, preserveOutputRelativePaths, imageExportOptions);
+            List<ExtractionJob> jobs = BuildExtractionJobs(items, preserveOutputRelativePaths, exportOptions);
             _extractableFileCount = jobs.Count;
             if (jobs.Count == 0)
             {
@@ -3560,7 +3561,7 @@ public partial class MainWindow : Window
         return dialog.SelectedPath;
     }
 
-    private ImageExportOptions? SelectImageExportOptions(Window owner, bool continueExport)
+    private ResourceExportOptions? SelectResourceExportOptions(Window owner, bool continueExport)
     {
         var window = new ExportOptionsWindow(
             ToLanguageCode(_language),
@@ -3752,7 +3753,7 @@ public partial class MainWindow : Window
     private static List<ExtractionJob> BuildExtractionJobs(
         IEnumerable<ExplorerItem> items,
         bool preserveOutputRelativePaths,
-        ImageExportOptions imageExportOptions)
+        ResourceExportOptions exportOptions)
     {
         var jobs = new List<ExtractionJob>();
         var seenItems = new HashSet<ExplorerItem>();
@@ -3762,7 +3763,7 @@ public partial class MainWindow : Window
         {
             if (preserveOutputRelativePaths)
             {
-                CollectExtractionJobsPreservingPaths(item, jobs, seenItems, usedRelativePaths, imageExportOptions);
+                CollectExtractionJobsPreservingPaths(item, jobs, seenItems, usedRelativePaths, exportOptions);
             }
             else
             {
@@ -3773,7 +3774,7 @@ public partial class MainWindow : Window
                     jobs,
                     seenItems,
                     usedRelativePaths,
-                    imageExportOptions);
+                    exportOptions);
             }
         }
 
@@ -3875,17 +3876,17 @@ public partial class MainWindow : Window
         List<ExtractionJob> jobs,
         HashSet<ExplorerItem> seenItems,
         HashSet<string> usedRelativePaths,
-        ImageExportOptions imageExportOptions)
+        ResourceExportOptions exportOptions)
     {
         if (item.Kind == ExplorerItemKind.LocalFile ||
             item.Kind == ExplorerItemKind.RezFile && item.Archive is not null && item.ArchiveFile is not null)
         {
-            AddExtractionJob(item, item.OutputRelativePath, jobs, seenItems, usedRelativePaths, imageExportOptions);
+            AddExtractionJob(item, item.OutputRelativePath, jobs, seenItems, usedRelativePaths, exportOptions);
         }
 
         foreach (ExplorerItem child in item.Children)
         {
-            CollectExtractionJobsPreservingPaths(child, jobs, seenItems, usedRelativePaths, imageExportOptions);
+            CollectExtractionJobsPreservingPaths(child, jobs, seenItems, usedRelativePaths, exportOptions);
         }
     }
 
@@ -3895,12 +3896,12 @@ public partial class MainWindow : Window
         List<ExtractionJob> jobs,
         HashSet<ExplorerItem> seenItems,
         HashSet<string> usedRelativePaths,
-        ImageExportOptions imageExportOptions)
+        ResourceExportOptions exportOptions)
     {
         if (item.Kind == ExplorerItemKind.LocalFile ||
             item.Kind == ExplorerItemKind.RezFile && item.Archive is not null && item.ArchiveFile is not null)
         {
-            AddExtractionJob(item, relativePath, jobs, seenItems, usedRelativePaths, imageExportOptions);
+            AddExtractionJob(item, relativePath, jobs, seenItems, usedRelativePaths, exportOptions);
             return;
         }
 
@@ -3913,7 +3914,7 @@ public partial class MainWindow : Window
                 jobs,
                 seenItems,
                 usedRelativePaths,
-                imageExportOptions);
+                exportOptions);
         }
     }
 
@@ -3923,7 +3924,7 @@ public partial class MainWindow : Window
         List<ExtractionJob> jobs,
         HashSet<ExplorerItem> seenItems,
         HashSet<string> usedRelativePaths,
-        ImageExportOptions imageExportOptions)
+        ResourceExportOptions exportOptions)
     {
         if (!seenItems.Add(item))
         {
@@ -3933,19 +3934,21 @@ public partial class MainWindow : Window
         string safeRelativePath = string.IsNullOrWhiteSpace(relativePath)
             ? SanitizePathSegment(item.Name)
             : relativePath;
-        bool decodeImageToPng = imageExportOptions.ShouldDecodeToPng(item.FileExtension) &&
-                                !CrossFireScriptBinDecoder.IsCandidate(safeRelativePath, item.FileExtension);
-        if (decodeImageToPng)
+        ResourceExportMode mode = exportOptions.GetMode(item.FileExtension);
+        if (mode == ResourceExportMode.DecodedPng &&
+            CrossFireScriptBinDecoder.IsCandidate(safeRelativePath, item.FileExtension))
         {
-            string sourceRelativePath = MakeUniqueRelativePath(safeRelativePath, usedRelativePaths);
-            string decodedRelativePath = Path.ChangeExtension(safeRelativePath, ".png") ?? $"{safeRelativePath}.png";
-            string outputRelativePath = MakeUniqueRelativePath(decodedRelativePath, usedRelativePaths);
-            jobs.Add(new ExtractionJob(item, sourceRelativePath, outputRelativePath, DecodeImageToPng: true));
-            return;
+            mode = ResourceExportMode.SourceFile;
         }
 
-        string outputPath = MakeUniqueRelativePath(safeRelativePath, usedRelativePaths);
-        jobs.Add(new ExtractionJob(item, outputPath, outputPath, DecodeImageToPng: false));
+        string source = MakeUniqueRelativePath(safeRelativePath, usedRelativePaths);
+        string target = mode switch
+        {
+            ResourceExportMode.DecodedPng => MakeUniqueRelativePath(Path.ChangeExtension(safeRelativePath, ".png"), usedRelativePaths),
+            ResourceExportMode.BankTracks => MakeUniqueRelativePath(source + ".tracks", usedRelativePaths),
+            _ => source
+        };
+        jobs.Add(new ExtractionJob(item, source, target, mode));
     }
 
     private static string MakeUniqueRelativePath(string relativePath, HashSet<string> usedRelativePaths)
@@ -4068,7 +4071,7 @@ public partial class MainWindow : Window
         item.IsLoaded = true;
     }
 
-    private static ExtractionBatchResult ExtractFilesParallel(
+    private ExtractionBatchResult ExtractFilesParallel(
         string outputDirectory,
         IReadOnlyList<ExtractionJob> jobs,
         int workerCount,
@@ -4080,6 +4083,8 @@ public partial class MainWindow : Window
         }
 
         int completed = 0;
+        // Limit peak memory when several large banks are selected.
+        object audioLock = new();
         int decodedImageCount = 0;
         int decodeFallbackCount = 0;
         long nextReportAt = 0;
@@ -4089,7 +4094,7 @@ public partial class MainWindow : Window
         {
             ExplorerItem item = job.Item;
             string destinationPath = Path.Combine(outputDirectory, job.OutputRelativePath);
-            if (job.DecodeImageToPng)
+            if (job.Mode == ResourceExportMode.DecodedPng)
             {
                 byte[] data = ReadExplorerFileBytes(item, int.MaxValue);
                 if (DecodedImageExporter.TryWritePng(data, item.FileExtension, destinationPath))
@@ -4103,9 +4108,30 @@ public partial class MainWindow : Window
                     Interlocked.Increment(ref decodeFallbackCount);
                 }
             }
-            else
+            else if (job.Mode == ResourceExportMode.SourceFile)
             {
                 WriteSourceFile(item, destinationPath);
+            }
+            else
+            {
+                lock (audioLock)
+                {
+                    if (job.Mode == ResourceExportMode.UnwrapAudio && item.Kind == ExplorerItemKind.LocalFile &&
+                        string.Equals(Path.GetFullPath(item.SourcePath), Path.GetFullPath(destinationPath), StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new IOException(T("AudioExportSamePath"));
+                    }
+
+                    int limit = job.Mode == ResourceExportMode.BankTracks
+                        ? FmodBankDecoder.MaxSourceBytes
+                        : AudioPreviewDocumentFactory.MaxAudioPreviewBytes;
+                    if (GetExplorerFileByteCount(item) > limit ||
+                        !AudioExporter.TryWrite(ReadExplorerFileBytes(item, limit), item.Name, destinationPath, job.Mode))
+                    {
+                        WriteSourceFile(item, Path.Combine(outputDirectory, job.SourceRelativePath));
+                        Interlocked.Increment(ref decodeFallbackCount);
+                    }
+                }
             }
 
             int done = Interlocked.Increment(ref completed);

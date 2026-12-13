@@ -119,7 +119,7 @@ CFRezManager/
 3. Double-click a folder, REZ archive, internal REZ folder, or supported preview file.
 4. Use the breadcrumb bar to move back or jump to a parent location.
 
-Click `Settings...` in the top toolbar to open the settings window, where you can switch between `Chinese` / `English`, `Light` / `Dark` themes, configure image export formats, and clear the thumbnail cache. The app remembers language, theme, view size, scan folder, pack folder, extract folder, save location, and image export options.
+Click `Settings...` in the top toolbar to open the settings window, where you can switch between `Chinese` / `English`, `Light` / `Dark` themes, configure image and audio export formats, and clear the thumbnail cache. The app remembers language, theme, view size, scan folder, pack folder, extract folder, save location, and image and audio export options.
 
 The search box builds an in-memory index the first time you type, then quickly filters scanned files, folders, and internal REZ paths. Separate keywords with spaces to require all terms to match.
 
@@ -164,8 +164,14 @@ To export selected items:
 2. Hold `Ctrl` or `Shift` when selecting multiple items.
 3. Right-click the selection.
 4. Choose `Extract This Item...` or `Extract N Selected Items...`.
-5. In the export format window, choose for BIN, DTX, TGA, and DDS whether to keep the source file or export a decoded PNG.
+5. Choose image and audio formats in Export Format Settings.
 6. Select an output folder.
+
+- BIN, DTX, TGA and DDS each support source files or decoded PNGs.
+- WAV, WAVE, MP3 and OGG export without the LZMA wrapper by default. The original audio encoding is preserved.
+- FMOD BANK files, including LZMA-wrapped banks, default to separate numbered tracks in a folder such as `music.bank.tracks`. If any track fails, the original BANK is saved alongside the successful tracks. Choose source files for either audio setting to keep the original bytes.
+
+REZ packing preserves audio files byte for byte. Export the source BANK if you need the full bank. Packing does not rebuild a BANK from separate tracks.
 
 Export format choices are saved automatically. If you enable `Do not show this window on future exports`, later exports use the saved options directly; reopen `Settings` -> `Export Format Settings...` to change them. Exported files keep their internal REZ folder structure; BIN files that are not images, such as scripts or configuration tables, and files that fail to decode keep their original extension and source data.
 

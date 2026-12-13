@@ -8,7 +8,7 @@ internal static class DecodedImageExporter
 {
     public static bool TryWritePng(byte[] data, string extension, string outputPath)
     {
-        BitmapSource? bitmap = TryDecode(data, ImageExportOptions.NormalizeExtension(extension));
+        BitmapSource? bitmap = TryDecode(data, ResourceExportOptions.NormalizeExtension(extension));
         if (bitmap is null)
         {
             return false;

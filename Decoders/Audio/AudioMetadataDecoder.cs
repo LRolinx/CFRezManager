@@ -219,22 +219,16 @@ internal static class AudioMetadataDecoder
             for (int i = 0; i < segmentCount; i++)
             {
                 int segmentSize = data[segmentTableOffset + i];
-                if (segmentSize > 0)
+                if (codec is null && segmentSize > 0)
                 {
                     packet.AddRange(data.AsSpan(payloadOffset, segmentSize).ToArray());
                     payloadOffset += segmentSize;
                 }
 
-                if (segmentSize < 255)
+                if (codec is null && segmentSize < 255)
                 {
-                    if (TryParseOggIdentification(packet.ToArray(), out codec, out sampleRate, out channels, out granuleRate))
-                    {
-                        packet.Clear();
-                    }
-                    else
-                    {
-                        packet.Clear();
-                    }
+                    TryParseOggIdentification(packet.ToArray(), out codec, out sampleRate, out channels, out granuleRate);
+                    packet.Clear();
                 }
             }
 

@@ -7,11 +7,11 @@ namespace CFRezManager;
 public partial class ExportOptionsWindow : Window
 {
     private sealed record FormatRow(
-        ImageExportFormatDefinition Definition,
+        ResourceExportFormatDefinition Definition,
         TextBlock NameText,
         TextBlock DescriptionText,
         WpfComboBox ModeComboBox,
-        ImageExportMode InitialMode);
+        ResourceExportMode InitialMode);
 
     private readonly string _languageCode;
     private readonly bool _continueExport;
@@ -21,13 +21,15 @@ public partial class ExportOptionsWindow : Window
         new Dictionary<string, (string Chinese, string English)>
         {
             ["Title"] = ("导出格式设置", "Export Format Settings"),
-            ["Description"] = ("请为每类可解码图片资源选择导出源文件，或导出解码后的标准 PNG。", "For each decodable image resource type, choose whether to export the source file or a decoded standard PNG."),
+            ["Description"] = ("选择图片和音频的导出格式。", "Choose image and audio export formats."),
+            ["UnwrapAudio"] = ("解压音频（原格式）", "Unwrap audio"),
+            ["BankTracks"] = ("分轨导出", "Separate tracks"),
             ["Format"] = ("文件格式", "File format"),
             ["KnownLayouts"] = ("已知编码 / 压缩布局", "Known encoding / compression layouts"),
             ["Output"] = ("导出内容", "Export content"),
             ["SourceFile"] = ("源文件（原扩展名）", "Source file (original extension)"),
             ["DecodedPng"] = ("解码图片（.png）", "Decoded image (.png)"),
-            ["Fallback"] = ("无法识别为图片的 BIN（例如脚本或配置表）以及解码失败的文件会保留原扩展名和源数据。当前选择会自动保存。", "BIN files that are not images (such as scripts or configuration tables), and files that fail to decode, keep their original extension and source data. These choices are saved automatically."),
+            ["Fallback"] = ("无法解码时保留源文件。设置自动保存。", "Source files are kept if decoding fails. Choices are saved automatically."),
             ["DoNotShowAgain"] = ("下次导出不再显示此窗口（可在设置中重新打开）", "Do not show this window on future exports (reopen it from Settings)"),
             ["Cancel"] = ("取消", "Cancel"),
             ["Export"] = ("继续导出", "Continue"),
@@ -51,12 +53,12 @@ public partial class ExportOptionsWindow : Window
         ApplyLanguage();
     }
 
-    internal ImageExportOptions? SelectedOptions { get; private set; }
+    internal ResourceExportOptions? SelectedOptions { get; private set; }
     internal bool DoNotShowAgain => DoNotShowAgainCheckBox.IsChecked == true;
 
     private void BuildFormatRows(IReadOnlyDictionary<string, string>? savedModes)
     {
-        foreach (ImageExportFormatDefinition definition in ImageExportOptions.KnownFormats)
+        foreach (ResourceExportFormatDefinition definition in ResourceExportOptions.KnownFormats)
         {
             var nameText = new TextBlock
             {
@@ -79,7 +81,7 @@ public partial class ExportOptionsWindow : Window
                 VerticalAlignment = VerticalAlignment.Center
             };
 
-            ImageExportMode savedMode = ImageExportOptions.ResolveSavedMode(savedModes, definition);
+            ResourceExportMode savedMode = ResourceExportOptions.ResolveSavedMode(savedModes, definition);
 
             var rowGrid = new Grid();
             rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
@@ -119,27 +121,27 @@ public partial class ExportOptionsWindow : Window
         {
             int selection = row.ModeComboBox.SelectedIndex >= 0
                 ? row.ModeComboBox.SelectedIndex
-                : row.InitialMode == ImageExportMode.DecodedPng ? 1 : 0;
+                : row.InitialMode == row.Definition.DecodedMode ? 1 : 0;
             row.NameText.Text = IsEnglish ? row.Definition.EnglishName : row.Definition.ChineseName;
             row.DescriptionText.Text = IsEnglish ? row.Definition.EnglishDescription : row.Definition.ChineseDescription;
             row.ModeComboBox.Items.Clear();
             row.ModeComboBox.Items.Add(T("SourceFile"));
-            row.ModeComboBox.Items.Add(T("DecodedPng"));
+            row.ModeComboBox.Items.Add(T(row.Definition.DecodedMode.ToString()));
             row.ModeComboBox.SelectedIndex = selection;
         }
     }
 
     private void ExportButton_Click(object sender, RoutedEventArgs e)
     {
-        var modes = new Dictionary<string, ImageExportMode>(StringComparer.OrdinalIgnoreCase);
+        var modes = new Dictionary<string, ResourceExportMode>(StringComparer.OrdinalIgnoreCase);
         foreach (FormatRow row in _rows)
         {
             modes[row.Definition.Extension] = row.ModeComboBox.SelectedIndex == 1
-                ? ImageExportMode.DecodedPng
-                : ImageExportMode.SourceFile;
+                ? row.Definition.DecodedMode
+                : ResourceExportMode.SourceFile;
         }
 
-        SelectedOptions = new ImageExportOptions(modes);
+        SelectedOptions = new ResourceExportOptions(modes);
         DialogResult = true;
     }
 

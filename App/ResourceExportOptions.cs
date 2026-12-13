@@ -1,22 +1,25 @@
 namespace CFRezManager;
 
-internal enum ImageExportMode
+internal enum ResourceExportMode
 {
     SourceFile,
-    DecodedPng
+    DecodedPng,
+    UnwrapAudio,
+    BankTracks
 }
 
-internal sealed record ImageExportFormatDefinition(
+internal sealed record ResourceExportFormatDefinition(
     string Extension,
     string ChineseName,
     string EnglishName,
     string ChineseDescription,
     string EnglishDescription,
-    ImageExportMode DefaultMode);
+    ResourceExportMode DefaultMode,
+    ResourceExportMode DecodedMode = ResourceExportMode.DecodedPng);
 
-internal sealed class ImageExportOptions
+internal sealed class ResourceExportOptions
 {
-    public static readonly IReadOnlyList<ImageExportFormatDefinition> KnownFormats =
+    public static readonly IReadOnlyList<ResourceExportFormatDefinition> KnownFormats =
     [
         new(
             "bin",
@@ -24,53 +27,65 @@ internal sealed class ImageExportOptions
             "CrossFire image BIN (.bin)",
             "CF10/XOR、LZMA 外壳、Zstandard BGRA32，以及内嵌 DDS / DTX / TGA / PNG / JPG / BMP",
             "CF10/XOR, LZMA wrappers, Zstandard BGRA32, and embedded DDS / DTX / TGA / PNG / JPG / BMP",
-            ImageExportMode.DecodedPng),
+            ResourceExportMode.DecodedPng),
         new(
             "dtx",
             "LithTech 纹理 (.dtx)",
             "LithTech texture (.dtx)",
             "普通或 LZMA 外壳，支持 BGRA / RGBA、调色板和 DXT1 / DXT3 / DXT5",
             "Raw or LZMA-wrapped, including BGRA / RGBA, palettes, and DXT1 / DXT3 / DXT5",
-            ImageExportMode.SourceFile),
+            ResourceExportMode.SourceFile),
         new(
             "tga",
             "TGA 图片 (.tga)",
             "TGA image (.tga)",
             "普通、RLE、LZMA 外壳，以及已知的拼接头和原始像素修复布局",
             "Raw, RLE, LZMA-wrapped, and known inserted-header or raw-pixel repair layouts",
-            ImageExportMode.SourceFile),
+            ResourceExportMode.SourceFile),
         new(
             "dds",
             "DDS 纹理 (.dds)",
             "DDS texture (.dds)",
             "未压缩 DDS，以及 DXT1 / DXT3 / DXT5 块压缩纹理",
             "Uncompressed DDS and DXT1 / DXT3 / DXT5 block-compressed textures",
-            ImageExportMode.SourceFile)
+            ResourceExportMode.SourceFile),
+        new("audio", "音频", "Audio",
+            "WAV / WAVE、MP3、OGG，支持 LZMA 压缩",
+            "WAV / WAVE, MP3 and OGG, including LZMA wrappers",
+            ResourceExportMode.UnwrapAudio, ResourceExportMode.UnwrapAudio),
+        new("bank", "FMOD BANK (.bank)", "FMOD BANK (.bank)",
+            "提取 FSB5 音轨，支持 LZMA 压缩",
+            "Extract FSB5 tracks, including LZMA-wrapped banks",
+            ResourceExportMode.BankTracks, ResourceExportMode.BankTracks)
     ];
 
-    private readonly IReadOnlyDictionary<string, ImageExportMode> _modeByExtension;
+    private readonly IReadOnlyDictionary<string, ResourceExportMode> _modeByExtension;
 
-    public ImageExportOptions(IReadOnlyDictionary<string, ImageExportMode> modeByExtension)
+    public ResourceExportOptions(IReadOnlyDictionary<string, ResourceExportMode> modeByExtension)
     {
-        _modeByExtension = new Dictionary<string, ImageExportMode>(modeByExtension, StringComparer.OrdinalIgnoreCase);
+        _modeByExtension = new Dictionary<string, ResourceExportMode>(modeByExtension, StringComparer.OrdinalIgnoreCase);
     }
 
-    public bool ShouldDecodeToPng(string? extension)
+    public ResourceExportMode GetMode(string? extension)
     {
-        string normalizedExtension = NormalizeExtension(extension);
-        return _modeByExtension.TryGetValue(normalizedExtension, out ImageExportMode mode) &&
-               mode == ImageExportMode.DecodedPng;
+        string key = NormalizeExtension(extension);
+        if (AudioMetadataDecoder.IsSupportedExtension(key))
+        {
+            return _modeByExtension.GetValueOrDefault("audio");
+        }
+
+        return key == "audio" ? ResourceExportMode.SourceFile : _modeByExtension.GetValueOrDefault(key);
     }
 
-    public static ImageExportOptions FromSettings(IReadOnlyDictionary<string, string>? savedModes)
+    public static ResourceExportOptions FromSettings(IReadOnlyDictionary<string, string>? savedModes)
     {
-        var modes = new Dictionary<string, ImageExportMode>(StringComparer.OrdinalIgnoreCase);
-        foreach (ImageExportFormatDefinition definition in KnownFormats)
+        var modes = new Dictionary<string, ResourceExportMode>(StringComparer.OrdinalIgnoreCase);
+        foreach (ResourceExportFormatDefinition definition in KnownFormats)
         {
             modes[definition.Extension] = ResolveSavedMode(savedModes, definition);
         }
 
-        return new ImageExportOptions(modes);
+        return new ResourceExportOptions(modes);
     }
 
     public IReadOnlyDictionary<string, string> ToSettingsDictionary()
@@ -81,9 +96,9 @@ internal sealed class ImageExportOptions
             StringComparer.OrdinalIgnoreCase);
     }
 
-    public static ImageExportMode ResolveSavedMode(
+    public static ResourceExportMode ResolveSavedMode(
         IReadOnlyDictionary<string, string>? savedModes,
-        ImageExportFormatDefinition definition)
+        ResourceExportFormatDefinition definition)
     {
         if (savedModes is not null)
         {
@@ -93,7 +108,8 @@ internal sealed class ImageExportOptions
                     definition.Extension,
                     StringComparison.OrdinalIgnoreCase))
                 .Value;
-            if (Enum.TryParse(value, ignoreCase: true, out ImageExportMode savedMode))
+            if (Enum.TryParse(value, ignoreCase: true, out ResourceExportMode savedMode) &&
+                (savedMode == ResourceExportMode.SourceFile || savedMode == definition.DecodedMode))
             {
                 return savedMode;
             }
