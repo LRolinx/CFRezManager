@@ -220,6 +220,14 @@ internal static partial class LithTechModelTextureConfigIndex
             if (path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase) &&
                 (namedPair || arms.Any(a => a.Paths.ContainsKey(0) && a.Paths.ContainsKey(1))))
             {
+                if (namedPair && arms.Length == 0 && skins.Any(IsHandArmPair) &&
+                    skins.All(s => IsHandArmPair(s) || s.Paths.Keys.All(slot => slot > 1)))
+                {
+                    // Independent CFT arm pairs and surface materials can both be active.
+                    // Keep any context that explicitly binds both groups intact.
+                    arms = skins.Where(IsHandArmPair).ToArray();
+                    skins = skins.Where(s => !IsHandArmPair(s)).ToArray();
+                }
                 bool inferred = false;
                 if (namedPair && arms.Length == 0 && missing.Contains(0) && missing.Contains(1) &&
                     !skins.Any(s => s.Paths.ContainsKey(0) || s.Paths.ContainsKey(1)) &&
@@ -257,6 +265,14 @@ internal static partial class LithTechModelTextureConfigIndex
             return new(common, skins, arms);
         };
     }
+
+    private static bool IsHandArmPair(PreviewSkin skin) =>
+        skin.Paths.Count == 2 && skin.Paths.TryGetValue(0, out var hand) &&
+        skin.Paths.TryGetValue(1, out var arm) && IsHandArmTexturePair(hand, arm);
+
+    internal static bool IsHandArmTexturePair(string hand, string arm) =>
+        Path.GetFileName(hand).StartsWith("FVIEW_HAND", StringComparison.OrdinalIgnoreCase) &&
+        Path.GetFileName(arm).StartsWith("FVIEW_ARM", StringComparison.OrdinalIgnoreCase);
 
     internal static bool IsViewLimb(string name, int slot)
     {

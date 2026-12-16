@@ -3980,7 +3980,8 @@ internal static partial class LithTechModelTextureConfigIndex
         IReadOnlyList<ExplorerItem> modelResourceItems,
         IReadOnlySet<string> resourcePaths,
         IReadOnlyDictionary<string, IReadOnlyList<string>> modelPathsByBaseName,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> texturePathsByBaseName)
+        IReadOnlyDictionary<string, IReadOnlyList<string>> texturePathsByBaseName,
+        TextureConfigIndex? preview = null)
     {
         var modelItemsByPath = modelResourceItems
             .Where(item => string.Equals(item.FileExtension, "ltb", StringComparison.OrdinalIgnoreCase))
@@ -3989,8 +3990,15 @@ internal static partial class LithTechModelTextureConfigIndex
         var decodedModels = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
         var mappings = new Dictionary<string, ModelMaterialComponentTextureMapping>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (string texturePath in resourcePaths.Where(path =>
-                     string.Equals(Path.GetExtension(path), ".dtx", StringComparison.OrdinalIgnoreCase)))
+        IEnumerable<string> candidates = preview?.PreviewComponentPaths ?? resourcePaths.Where(path =>
+            string.Equals(Path.GetExtension(path), ".dtx", StringComparison.OrdinalIgnoreCase));
+        if (preview != null && preview.PreviewComponentPaths == null)
+        {
+            preview.PreviewComponentPaths = candidates.Where(path =>
+                TryGetMaterialComponentTextureFamily(path, out _, out _)).ToArray();
+            candidates = preview.PreviewComponentPaths;
+        }
+        foreach (string texturePath in candidates)
         {
             if (!TryGetMaterialComponentTextureFamily(texturePath, out string modelBaseName, out string componentName) ||
                 !modelPathsByBaseName.TryGetValue(modelBaseName.Normalize(NormalizationForm.FormKC), out IReadOnlyList<string>? modelPaths))
@@ -5267,7 +5275,8 @@ internal static partial class LithTechModelTextureConfigIndex
             typedLtcPlayerViewModels,
             modelItemsByPlayerViewRolePath,
             byModelContext,
-            byModelPath);
+            byModelPath,
+            preview?.PreviewSignatures);
         modelsWithSlotSpecificBindings.UnionWith(equivalentArmByModelPath.Keys);
         foreach (string contextBindingKey in equivalentArmByModelContext.Keys)
         {
@@ -5412,7 +5421,7 @@ internal static partial class LithTechModelTextureConfigIndex
                      scopedModelResourceItems,
                      resourcePaths,
                      modelPathsByBaseName,
-                     texturePathsByBaseName))
+                     texturePathsByBaseName, preview))
         {
             string modelPath = NormalizeExtensionlessModelReference(mapping.ModelReference);
             if (modelPath.Length == 0 ||
@@ -7901,13 +7910,21 @@ internal static partial class LithTechModelTextureConfigIndex
             : directory[(resourceRoot.Length + 1)..];
     }
 
+    private sealed record PreviewSlotSignatures(
+        ExplorerItem[] Copies,
+        IReadOnlyDictionary<int, string> Layout,
+        IReadOnlyDictionary<int, string> Geometry,
+        IReadOnlyDictionary<int, string>? Triangles,
+        IReadOnlyDictionary<(int Slot, string MeshName), string>? Roles);
+
     private static (Dictionary<string, Dictionary<int, string?>> ByContext,
         Dictionary<string, Dictionary<int, string?>> ByPath) BuildEquivalentArmContextBindings(
         IReadOnlySet<string> directModels,
         IReadOnlySet<string> typedLtcPlayerViewModels,
         IReadOnlyDictionary<string, ExplorerItem[]> modelItems,
         IReadOnlyDictionary<string, Dictionary<int, string?>> directContexts,
-        IReadOnlyDictionary<string, Dictionary<int, string?>> directPaths)
+        IReadOnlyDictionary<string, Dictionary<int, string?>> directPaths,
+        Dictionary<string, PreviewSlotSignatures>? previewSignatures)
     {
         var result = new Dictionary<string, Dictionary<int, string?>>(StringComparer.OrdinalIgnoreCase);
         var pathTextureCandidates = new Dictionary<string, Dictionary<int, HashSet<string>>>(StringComparer.OrdinalIgnoreCase);
@@ -7917,6 +7934,18 @@ internal static partial class LithTechModelTextureConfigIndex
         var geometryUvTextureSlotSignatures = new Dictionary<string, IReadOnlyDictionary<int, string>?>(StringComparer.OrdinalIgnoreCase);
         var uvTriangleTextureSlotSignatures = new Dictionary<string, IReadOnlyDictionary<int, string>?>(StringComparer.OrdinalIgnoreCase);
         var roleMeshGeometryUvSignatures = new Dictionary<string, IReadOnlyDictionary<(int Slot, string MeshName), string>?>(StringComparer.OrdinalIgnoreCase);
+        if (previewSignatures != null)
+        {
+            foreach (var (path, copies) in modelItems)
+            {
+                if (!previewSignatures.TryGetValue(path, out var saved) ||
+                    !copies.SequenceEqual(saved.Copies, ReferenceEqualityComparer.Instance)) continue;
+                textureSlotSignatures[path] = saved.Layout;
+                geometryUvTextureSlotSignatures[path] = saved.Geometry;
+                if (saved.Triangles != null) uvTriangleTextureSlotSignatures[path] = saved.Triangles;
+                if (saved.Roles != null) roleMeshGeometryUvSignatures[path] = saved.Roles;
+            }
+        }
         // All four signature checks run together for one path. Retain their
         // compact results, but release the decoded copies when advancing.
         string? currentSlotPath = null;
@@ -7996,6 +8025,11 @@ internal static partial class LithTechModelTextureConfigIndex
             if (!isEmbeddedPreview && !isTypedLtcPlayerViewModel && directModels.Contains(targetPath)) continue;
             if (isEmbeddedPreview || isTypedLtcPlayerViewModel)
             {
+                // Scoped previews often contain no matching arm models. Avoid decoding
+                // the target and hashing every vertex when no signature can match.
+                if (armDonorsBySlotSignature.Count == 0 && armDonorsBySlotGeometryUvSignature.Count == 0 &&
+                    armDonorsByRoleMeshGeometryUvSignature.Count == 0 &&
+                    (!isEmbeddedPreview || armDonorsBySlotUvTriangleSignature.Count == 0)) continue;
                 var strongerMatches = new HashSet<int>();
                 IReadOnlyDictionary<int, string>? targetSlots = GetTextureSlotSignatures(targetPath);
                 if (targetSlots is not null)
@@ -8139,6 +8173,19 @@ internal static partial class LithTechModelTextureConfigIndex
                 {
                     targetSlots[slot] = null;
                 }
+            }
+        }
+
+        if (previewSignatures != null)
+        {
+            // Sibling variants share a scope. Reuse only compact signatures for identical physical copies.
+            foreach (var (path, layout) in textureSlotSignatures)
+            {
+                if (layout == null || geometryUvTextureSlotSignatures.GetValueOrDefault(path) is not { } geometry ||
+                    !modelItems.TryGetValue(path, out var copies)) continue;
+                if (previewSignatures.Count >= 256) previewSignatures.Clear();
+                previewSignatures[path] = new(copies, layout, geometry,
+                    uvTriangleTextureSlotSignatures.GetValueOrDefault(path), roleMeshGeometryUvSignatures.GetValueOrDefault(path));
             }
         }
 
@@ -13107,6 +13154,8 @@ internal static partial class LithTechModelTextureConfigIndex
         public IReadOnlyDictionary<uint, IReadOnlyList<string>>? PreviewContexts { get; set; }
         public Dictionary<string, PreviewLtcRows> PreviewLtcTables { get; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string>? PreviewUnresolvedKeys { get; set; }
+        public string[]? PreviewComponentPaths { get; set; }
+        public Dictionary<string, PreviewSlotSignatures> PreviewSignatures { get; } = new(StringComparer.OrdinalIgnoreCase);
         public CrossFireLtcModelTextureMapping[]? PreviewUniqueMappings { get; set; }
         public PreviewAliasCatalog? PreviewAliasCatalog { get; set; }
         public HashSet<string>? PreviewLogicalPaths { get; set; }

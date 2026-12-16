@@ -128,6 +128,13 @@ internal static class Program
     private static void CheckPreviewCandidates()
     {
         var config = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!;
+        var pair = config.GetMethod("IsHandArmTexturePair", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, string, bool>>();
+        const string hand = "ModelTextures/PlayerView/FVIEW_HAND_Test_GR.dtx";
+        const string arm = "ModelTextures/PlayerView/FVIEW_ARM_Test_GR.dtx";
+        if (!pair(hand, arm) || pair(arm, hand) || pair(hand, "ModelTextures/PlayerView/PV-Test.dtx"))
+            throw new Exception("Unexpected independent hand and arm group");
+        Results.Add("Independent hand and arm texture group\tordered pair\tordered pair\tpassed");
         var limb = config.GetMethod("IsViewLimb", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, int, bool>>();
         if (!limb("Fview-hand2", 0) || !limb("Fview-am2", 1) || limb("Fview-hand2", 1) ||
