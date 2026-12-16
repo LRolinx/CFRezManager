@@ -127,6 +127,17 @@ internal static class Program
 
     private static void CheckEffectSlots()
     {
+        var socket = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
+            .GetMethod("SocketTextureCandidates", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, Func<string, bool>, string[]>>();
+        const string accessory = "Models/SocketItem/Back/Bag_F";
+        const string basePath = "ModelTextures/SocketItem/Back/Bag";
+        if (!socket(accessory, _ => true).SequenceEqual([basePath + "_F.dtx"]) ||
+            !socket(accessory, p => p == basePath + ".dtx").SequenceEqual([basePath + ".dtx"]) ||
+            socket(accessory, p => p == basePath + "_GR.dtx" || p == basePath + "_BL.dtx").Length != 2 ||
+            socket("Models/Other/Bag_F", _ => true).Length != 0)
+            throw new Exception("Unexpected socket texture options");
+        Results.Add("Socket exact, shared and faction textures\tscoped\tscoped\tpassed");
         var match = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
             .GetMethod("MatchEffectTexture", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, int[], Func<string, bool>, string?>>();

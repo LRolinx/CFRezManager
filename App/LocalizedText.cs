@@ -25,6 +25,7 @@ internal static class LocalizedText
             ["ModelAnimationUnavailable"] = ("动画不可用", "Animation unavailable"),
             ["ModelTexturesLoading"] = ("正在加载贴图…", "Loading textures…"),
             ["PreviewSkins"] = ("贴图", "Textures"),
+            ["PreviewPalette"] = ("候选贴图", "Texture options"),
             ["PreviewArms"] = ("手部与手臂", "Hands and arms"),
             ["PreviewSkin"] = ("模型外观", "Model skin"),
             ["ModelTexturesMissing"] = ("部分贴图未匹配", "Some textures unavailable"),

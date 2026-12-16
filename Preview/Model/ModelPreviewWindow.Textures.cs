@@ -102,7 +102,7 @@ public partial class ModelPreviewWindow
             if (choices.Skins.Length + choices.Arms.Length + choices.Sources.Length > 0)
             {
                 var selectedSource = choices.Sources.ElementAtOrDefault(source)?.Label;
-                SkinButton.Content = (selectedSource ?? T("PreviewSkins")) + " ▾";
+                SkinButton.Content = (selectedSource ?? T(choices.IsPalette ? "PreviewPalette" : "PreviewSkins")) + " ▾";
                 SkinButton.ToolTip = string.Join(Environment.NewLine, new[] {
                     choices.Skins.ElementAtOrDefault(skin)?.Label, choices.Arms.ElementAtOrDefault(arms)?.Label, selectedSource
                 }.Where(value => value != null));

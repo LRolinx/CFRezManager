@@ -2,7 +2,7 @@
 
 [CF Rez Manager](../../README.en.md)
 
-The [model viewer](../../README.en.md#features) automatically plays supported skeletal tracks and selects the first compatible declared motion file in path order. Switching models starts a fresh library search and cancels pending texture updates for the previous model. The preview caches parsed tables per resource root. A shared root name alone does not establish compatibility. The viewer can reuse texture images across models. This audit reads the model structure independently of that cache.
+The [model viewer](../../README.en.md#features) automatically plays supported skeletal tracks and selects the first compatible declared motion file in path order. Switching models starts a fresh library search and cancels pending texture updates for the previous model. The preview caches parsed tables per resource root. A shared root name alone does not establish compatibility. UCC texture fields bind to the numbered slots in the model. An unassigned slot 31 remains visible in the structural data.
 
 The [Blender import](../../README.en.md#import-into-blender) uses the same channel encodings as this audit. Node blend masks in weight-sets.tsv are separate from vertex weights. The Blender bridge only links explicitly selected child libraries.
 

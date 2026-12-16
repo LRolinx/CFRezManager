@@ -2,7 +2,7 @@
 
 [CF Rez Manager](../../README.en.md)
 
-The [model viewer](../../README.en.md#features) binds the first compatible library in path order and automatically plays the first animated clip. The model buttons follow the browser list captured when the viewer opened. The viewer pairs hand and arm textures from the same CharacterType row and faction. The Textures menu switches preview variants without changing export settings. These checks do not select a motion version. Revisiting a hand or arm texture can reuse its decoded image within the same resource tree.
+The [model viewer](../../README.en.md#features) binds the first compatible library in path order and automatically plays the first animated clip. The model buttons follow the browser list captured when the viewer opened. The viewer pairs hand and arm textures from the same CharacterType row and faction. For accessories, the viewer groups CharacterItem textures by row and faction. Selecting a different preview leaves export settings unchanged. These checks do not select a motion version. Revisiting a hand or arm texture can reuse its decoded image within the same resource tree.
 
 Run the optional Blender check against a generated fixture folder containing `row-0-GR.obj` and `missing.obj`. It tests both entry points, preservation of existing objects, UVs, packed images and missing resources. For native animation tests see [NativeSkinCheck](../NativeSkinCheck/README.md).
 

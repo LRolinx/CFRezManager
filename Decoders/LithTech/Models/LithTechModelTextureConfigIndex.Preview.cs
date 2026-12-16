@@ -6,6 +6,7 @@ internal sealed record PreviewSkin(string Label, IReadOnlyDictionary<int, string
 internal sealed record PreviewMaterials(Dictionary<int, string> Base, PreviewSkin[] Skins, PreviewSkin[] Arms)
 {
     public PreviewSkin[] Sources { get; init; } = [];
+    public bool IsPalette { get; init; }
 }
 
 internal static partial class LithTechModelTextureConfigIndex
@@ -16,11 +17,16 @@ internal static partial class LithTechModelTextureConfigIndex
         var index = BuildIndex(root) with { PreviewOnly = true };
         var effects = new Lazy<Dictionary<string, List<Dictionary<int, string>>>>(() => EffectTextures(index));
 
-        var characters = new Lazy<ILookup<string, CftModelTextureMapping>>(() => index.AllItems
-            .Where(file => Path.GetFileName(file.Path).Equals("CharacterType.cft", StringComparison.OrdinalIgnoreCase))
+        Lazy<ILookup<string, CftModelTextureMapping>> Rows(string table) => new(() => index.AllItems
+            .Where(file => Path.GetFileName(file.Path).Equals(table, StringComparison.OrdinalIgnoreCase))
             .SelectMany(file => ReadCftMappings(file.Item, index))
             .Where(row => row.HasTypedRowContext)
             .ToLookup(row => NormalizeModelResourcePath(row.ModelReference), StringComparer.OrdinalIgnoreCase));
+        var characters = Rows("CharacterType.cft");
+        var items = Rows("CharacterItem.cft");
+        var uccModels = Rows("UCCAssetModel.cft");
+        var uccActors = Rows("UCCAsset_CustomActor.cft");
+        var palette = new Lazy<CrossFireUccAssetCatalog?>(() => TryBuildUccAssetCatalog(index.AllItems));
         return (reference, slots, document) =>
         {
             string path = NormalizeModelResourcePath(reference);
@@ -43,7 +49,27 @@ internal static partial class LithTechModelTextureConfigIndex
             if (path.StartsWith("UCC/ModelAssets/", StringComparison.OrdinalIgnoreCase))
             {
                 var ucc = UccTextures(index, path, document);
-                if (slots.All(ucc.ContainsKey)) return new(ucc, [], []);
+                var declared = UccSkins(uccModels.Value[path].Concat(uccActors.Value[path]), slots, index, path);
+                if (declared.Length > 0)
+                {
+                    foreach (var slot in declared.SelectMany(s => s.Paths.Keys)) ucc.Remove(slot);
+                    return new(ucc, declared, []);
+                }
+                if (slots.Contains(0) && !ucc.ContainsKey(0) &&
+                    path.StartsWith("UCC/ModelAssets/UCC_Object/", StringComparison.OrdinalIgnoreCase) &&
+                    palette.Value is { } catalog)
+                {
+                    // A standalone object has no placement selector. Offer only the object's own palette.
+                    var options = catalog.ObjectsByName.Values
+                        .Where(o => NormalizeModelResourcePath(o.ModelReference).Equals(path, StringComparison.OrdinalIgnoreCase))
+                        .SelectMany(o => o.AllowedTextureIds).Distinct()
+                        .Select(id => catalog.TexturesById.GetValueOrDefault(id)?.TextureReference)
+                        .OfType<string>().Where(index.ResourcePaths.Contains)
+                        .Select(texture => new Dictionary<int, string> { [0] = texture });
+                    var paletteSkins = DistinctSkins(options, Path.GetFileName(path));
+                    if (paletteSkins.Length > 0) return new(ucc, paletteSkins, []) { IsPalette = true };
+                }
+                if (ucc.Count > 0 && slots.All(s => s == 31 || ucc.ContainsKey(s))) return new(ucc, [], []);
             }
             if (path.StartsWith("ArmModel/", StringComparison.OrdinalIgnoreCase) &&
                 CharacterArmSkins(index, characters.Value[path], path, slots, document) is { Length: > 0 } choices)
@@ -51,6 +77,9 @@ internal static partial class LithTechModelTextureConfigIndex
             if (path.StartsWith("Models/Character/", StringComparison.OrdinalIgnoreCase) &&
                 CharacterBodySkins(index, characters.Value[path], path, slots, document) is { Length: > 0 } bodies)
                 return new([], bodies, []);
+            if (path.StartsWith("Models/SocketItem/", StringComparison.OrdinalIgnoreCase) &&
+                SocketSkins(items.Value[path], slots, index.ResourcePaths.Contains, Path.GetFileName(path)) is { Length: > 0 } accessories)
+                return new([], accessories, []);
             index.PreviewLtc ??= Task.Run(() => ReadLtcMappings(index.LtcItems, parallel: true));
             var dictionary = GetModelTextureSlotDictionary(index, path);
             var common = new Dictionary<int, string>();
@@ -66,10 +95,60 @@ internal static partial class LithTechModelTextureConfigIndex
             int[] missing = slots.Where(s => !common.ContainsKey(s)).ToArray();
             if (missing.Length == 0) return new(common, [], []);
             var skins = SkinChoices(dictionary, path, missing);
+            if (slots is [0] && skins.Length == 0 && path.StartsWith("Models/SocketItem/", StringComparison.OrdinalIgnoreCase))
+            {
+                var matches = SocketTextureCandidates(path, index.ResourcePaths.Contains);
+                if (matches.Length > 0)
+                    return new([], DistinctSkins(matches.Select(p => new Dictionary<int, string> { [0] = p }),
+                        Path.GetFileName(path)), []) { IsPalette = true };
+            }
             AddMatchingBaseSlots(index, dictionary, path, document, missing, skins, common);
             var arms = ArmChoices(dictionary, path, missing.Except(skins.SelectMany(s => s.Paths.Keys)).Except(common.Keys).ToArray(), document);
             return new(common, skins, arms);
         };
+    }
+
+    internal static string[] SocketTextureCandidates(string path, Func<string, bool> exists)
+    {
+        if (!path.StartsWith("Models/SocketItem/", StringComparison.OrdinalIgnoreCase)) return [];
+        string stem = "ModelTextures/" + path["Models/".Length..];
+        if (exists(stem + ".dtx")) return [stem + ".dtx"];
+        if (!stem.EndsWith("_M", StringComparison.OrdinalIgnoreCase) &&
+            !stem.EndsWith("_F", StringComparison.OrdinalIgnoreCase)) return [];
+        stem = stem[..^2];
+        if (exists(stem + ".dtx")) return [stem + ".dtx"];
+        return new[] { stem + "_GR.dtx", stem + "_BL.dtx" }.Where(exists).ToArray();
+    }
+
+    private static PreviewSkin[] SocketSkins(IEnumerable<CftModelTextureMapping> rows, int[] slots,
+        Func<string, bool> exists, string preferred)
+    {
+        var choices = new List<Dictionary<int, string>>();
+        foreach (var row in rows)
+        {
+            IReadOnlyList<string> columns = row.ModelColumns.Count > 0 ? row.ModelColumns : [row.ModelColumn];
+            foreach (var side in columns.Select(CftModelTextureMappingDecoder.GetCharacterItemModelSide)
+                         .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                var set = new Dictionary<int, string>();
+                bool conflict = false;
+                foreach (var texture in row.TextureReferences)
+                {
+                    if (!TryGetCharacterItemTextureSlotForSide(texture.Column, side, out int slot) ||
+                        !slots.Contains(slot)) continue;
+                    var path = NormalizeKey(texture.Path);
+                    if (!path.StartsWith("ModelTextures/", StringComparison.OrdinalIgnoreCase) ||
+                        !path.EndsWith(".dtx", StringComparison.OrdinalIgnoreCase) || !exists(path) ||
+                        !set.TryAdd(slot, path) && !path.Equals(set[slot], StringComparison.OrdinalIgnoreCase))
+                    {
+                        conflict = true;
+                        break;
+                    }
+                }
+                if (!conflict && set.Count > 0 && slots.All(set.ContainsKey)) choices.Add(set);
+            }
+        }
+        return DistinctSkins(choices, preferred);
     }
 
     internal static string? MatchEffectTexture(string key, int[] slots, Func<string, bool> exists)
@@ -133,6 +212,30 @@ internal static partial class LithTechModelTextureConfigIndex
             }
         }
         return result;
+    }
+
+    private static PreviewSkin[] UccSkins(IEnumerable<CftModelTextureMapping> rows, int[] slots,
+        TextureConfigIndex index, string path)
+    {
+        var options = new List<Dictionary<int, string>>();
+        foreach (var row in rows)
+        {
+            var set = new Dictionary<int, string>();
+            foreach (var texture in row.TextureReferences)
+            {
+                if (!CftModelTextureMappingDecoder.TryGetTextureSlotIndex(texture, out int slot) ||
+                    !slots.Contains(slot)) continue;
+                string key = NormalizeKey(texture.Path);
+                if (!index.ResourcePaths.Contains(key) ||
+                    !set.TryAdd(slot, key) && !set[slot].Equals(key, StringComparison.OrdinalIgnoreCase))
+                {
+                    set.Clear();
+                    break;
+                }
+            }
+            if (set.Count > 0 && slots.All(slot => slot == 31 || set.ContainsKey(slot))) options.Add(set);
+        }
+        return DistinctSkins(options, Path.GetFileName(path));
     }
 
     private static Dictionary<int, string> UccTextures(TextureConfigIndex index, string path, LithTechModelDocument document)
