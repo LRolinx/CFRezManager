@@ -229,7 +229,12 @@ public partial class ModelPreviewWindow
                         images[i] = Read(mesh.TexturePath);
                     if (images[i] == null && mesh.TextureSlotIndices is { Count: > 0 } stages &&
                         bindings.TryGetValue(stages[0], out var reference))
+                    {
+                        if (plan.NamedArmsOnly && stages[0] is 0 or 1 &&
+                            plan.Arms.ElementAtOrDefault(arms)?.Paths.ContainsKey(stages[0]) == true &&
+                            !LithTechModelTextureConfigIndex.IsViewLimb(mesh.Name, stages[0])) continue;
                         images[i] = Read(reference);
+                    }
                 }
                 return (plan, images);
             }

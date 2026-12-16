@@ -110,7 +110,7 @@ internal static class Program
         Expect("first explicit preview copy", resolvePreview(copies[0].OutputRelativePath), PixelHash(original));
         Expect("second explicit preview copy", resolvePreview(copies[1].OutputRelativePath), PixelHash(other));
         Expect("preview selection does not resolve export conflict", resolvePreview(Logical), null);
-        CheckEffectSlots();
+        CheckPreviewCandidates();
 
         ExplorerItem conflictA = Copy("alternate-a", original, false), conflictB = Copy("alternate-b", other, false);
         var alternate = Copy("alternate-format", original, false, "ModelTextures/CopyCheck/Shared.bmp");
@@ -125,8 +125,24 @@ internal static class Program
         Console.WriteLine($"PASS {Results.Count - 1} texture-copy cases");
     }
 
-    private static void CheckEffectSlots()
+    private static void CheckPreviewCandidates()
     {
+        var config = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!;
+        var limb = config.GetMethod("IsViewLimb", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, int, bool>>();
+        if (!limb("Fview-hand2", 0) || !limb("Fview-am2", 1) || limb("Fview-hand2", 1) ||
+            limb("TotalKillCount", 0) || limb("Object02", 1))
+            throw new Exception("Unexpected preview limb assignment");
+        Results.Add("Named limb mesh and shared counter slot\tisolated\tisolated\tpassed");
+        var view = config.GetMethod("ViewTextureCandidate", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, Func<string, bool>, string?>>();
+        const string target = "Models/PLAYERVIEW/PV-Test_WOMAN_GR";
+        const string shared = "ModelTextures/PLAYERVIEW/PV-Test.dtx";
+        if (view(target, _ => true) != "ModelTextures/PLAYERVIEW/PV-Test_WOMAN_GR.dtx" ||
+            view(target, path => path == shared) != shared || view(target, _ => false) != null ||
+            view("Models/Character/PV-Test", _ => true) != null)
+            throw new Exception("Unexpected player-view texture candidate");
+        Results.Add("Player-view same-folder texture priority\texact first\texact first\tpassed");
         var socket = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
             .GetMethod("SocketTextureCandidates", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, Func<string, bool>, string[]>>();
