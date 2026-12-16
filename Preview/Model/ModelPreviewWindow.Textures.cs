@@ -155,6 +155,10 @@ public partial class ModelPreviewWindow
         private readonly Dictionary<string, ImageSource> _recent = new(StringComparer.OrdinalIgnoreCase);
         private readonly Queue<(string Key, long Bytes)> _order = new();
         private long _bytes;
+        // A conflicting logical path resolves to null even when all its archive
+        // copies decode. Keep those choices so changing source skips pixel comparison.
+        private readonly Dictionary<string, IReadOnlyList<ExplorerItem>> _conflicts = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Queue<string> _conflictOrder = new();
 
         private ImageSource? ReadCached(string key, Func<string, ImageSource?> resolve)
         {
@@ -223,8 +227,19 @@ public partial class ModelPreviewWindow
                 var sources = new Dictionary<string, Dictionary<int, string>>(StringComparer.OrdinalIgnoreCase);
                 foreach (var (slot, reference) in bindings)
                 {
-                    if (Read(reference) != null) continue;
-                    foreach (var file in LithTechModelTextureLoader.PreviewCopies(_root, reference))
+                    token.ThrowIfCancellationRequested();
+                    if (!_conflicts.TryGetValue(reference, out var copies))
+                    {
+                        if (Read(reference) != null) continue;
+                        copies = LithTechModelTextureLoader.PreviewCopies(_root, reference);
+                        if (copies.Count > 1)
+                        {
+                            _conflicts.Add(reference, copies);
+                            _conflictOrder.Enqueue(reference);
+                            if (_conflictOrder.Count > 256) _conflicts.Remove(_conflictOrder.Dequeue());
+                        }
+                    }
+                    foreach (var file in copies)
                     {
                         string label = Path.GetRelativePath(folder, file.SourcePath);
                         if (!sources.TryGetValue(label, out var paths)) sources[label] = paths = [];
