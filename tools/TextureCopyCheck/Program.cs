@@ -167,6 +167,24 @@ internal static class Program
             !known(ceiling, "AI3_Tower_201", 0).SequenceEqual([tile]))
             throw new Exception("Unexpected scene atlas binding");
         Results.Add("Scene atlas scope\tmodel and slot\tmodel and slot\tpassed");
+        var familyFactory = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelMeshTextureResolver")!
+            .GetMethod("CreateSceneFamilyResolver", BindingFlags.Static | BindingFlags.NonPublic)!;
+        const string prefix = "ModelTextures/Scene/Tower";
+        const string model = "Models/Scene/Tower";
+        Func<string, int[], Dictionary<int, string>> Family(params string[] suffixes) =>
+            (Func<string, int[], Dictionary<int, string>>)familyFactory.Invoke(null,
+                [suffixes.Select(suffix => prefix + suffix + ".DTX").ToArray()])!;
+        if (Family("_00", "_01")(model, [1, 0])[1] != prefix + "_01.DTX" ||
+            Family("01", "02")(model, [0, 1])[0] != prefix + "01.DTX" ||
+            Family("")(model, [0])[0] != prefix + ".DTX")
+            throw new Exception("Wrong scene texture ordinal");
+        Results.Add("Mirrored texture folder\tzero and one based\tzero and one based\tpassed");
+        if (Family("00", "02")(model, [0, 1]).Count != 0 ||
+            Family("_01", "-01")(model, [0]).Count != 0 ||
+            Family("_00", "_01")(model, [0]).Count != 0 ||
+            Family("_00", "_01")(model, [0, 2]).Count != 0)
+            throw new Exception("Ambiguous scene texture family");
+        Results.Add("Conflicting and incomplete texture ordinals\tskipped\tskipped\tpassed");
         var socket = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
             .GetMethod("SocketTextureCandidates", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, Func<string, bool>, string[]>>();

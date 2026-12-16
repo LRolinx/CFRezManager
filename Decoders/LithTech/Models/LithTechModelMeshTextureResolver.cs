@@ -66,7 +66,7 @@ internal static class LithTechModelMeshTextureResolver
     {
         "AI2_BattleShip_Opening_CHAR2", "AI2_BattleShip_Opening_CHAR2_M-motion"
     };
-    private static readonly HashSet<string> ZumaMachineDragonOpening2MeshNames = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> ZumaMachineDragonOpeningMeshNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "AI_MachineDragon body", "grinder cube", "Object001", "Object002",
         "Object019", "Object020", "grinder cube007", "Object021", "Object022",
@@ -1317,11 +1317,46 @@ internal static class LithTechModelMeshTextureResolver
         return (model, name, slot) =>
         {
             var direct = ResolvePvInkTexture(index, model, slot);
-            return direct.Count > 0 ? direct : ResolveKnownMesh(index, model, NormalizeMeshName(name), slot);
+            if (direct.Count > 0) return direct;
+            string mesh = NormalizeMeshName(name);
+            var known = ResolveKnownMesh(index, model, mesh, slot, preview: true);
+            if (known.Count > 0) return known;
+            if (model.StartsWith("Models/", StringComparison.OrdinalIgnoreCase) &&
+                NumberedMapMeshNamePattern.IsMatch(mesh) &&
+                index.UniqueDtxByBaseName.TryGetValue(mesh, out var tile) &&
+                MapTexturePathPattern.IsMatch(tile.LogicalPath)) return [tile.LogicalPath];
+            return [];
         };
     }
 
-    private static IReadOnlyList<string> ResolveKnownMesh(ExactTextureIndex index, string modelPath, string meshName, int slotIndex)
+    internal static Func<string, int[], Dictionary<int, string>> CreateSceneFamilyResolver(IEnumerable<string> resources)
+    {
+        var paths = resources.Where(p => p.StartsWith("ModelTextures/", StringComparison.OrdinalIgnoreCase) &&
+            p.EndsWith(".dtx", StringComparison.OrdinalIgnoreCase)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var families = new Dictionary<string, Dictionary<int, string?>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths)
+        {
+            var match = NumberedTexturePattern.Match(Path.GetFileNameWithoutExtension(path));
+            if (!match.Success || !int.TryParse(match.Groups["ordinal"].Value, out int ordinal)) continue;
+            var key = path[..(path.LastIndexOf('/') + 1)] + match.Groups["base"].Value.TrimEnd('_', '-');
+            if (!families.TryGetValue(key, out var family)) families[key] = family = [];
+            if (!family.TryAdd(ordinal, path)) family[ordinal] = null;
+        }
+        return (model, slots) =>
+        {
+            if (!model.StartsWith("Models/", StringComparison.OrdinalIgnoreCase) || slots.Length == 0) return [];
+            string key = "ModelTextures/" + model["Models/".Length..];
+            if (slots is [0] && paths.TryGetValue(key + ".dtx", out var exact))
+                return new() { [0] = exact };
+            if (!families.TryGetValue(key, out var family) || family.Count != slots.Length ||
+                !HasContiguousZeroOrOneBasedOrdinals(family.Keys) || family.Values.Any(p => p == null)) return [];
+            int first = family.ContainsKey(0) ? 0 : 1;
+            if (slots.Any(s => s < 0 || s >= family.Count)) return [];
+            return slots.ToDictionary(s => s, s => family[first + s]!);
+        };
+    }
+
+    private static IReadOnlyList<string> ResolveKnownMesh(ExactTextureIndex index, string modelPath, string meshName, int slotIndex, bool preview = false)
     {
         IReadOnlyList<string> pvDeAngelicBeastTexture = ResolvePvDeAngelicBeastTexture(index, modelPath, slotIndex);
         if (pvDeAngelicBeastTexture.Count > 0)
@@ -1359,14 +1394,14 @@ internal static class LithTechModelMeshTextureResolver
             return battleShipOpeningBigCrawlerTexture;
         }
 
-        IReadOnlyList<string> zumaMachineDragonOpening2Texture = ResolveZumaMachineDragonOpening2Texture(
+        IReadOnlyList<string> zumaOpeningTexture = ResolveZumaMachineDragonOpeningTexture(
             index,
             modelPath,
             meshName,
-            slotIndex);
-        if (zumaMachineDragonOpening2Texture.Count > 0)
+            slotIndex, preview);
+        if (zumaOpeningTexture.Count > 0)
         {
-            return zumaMachineDragonOpening2Texture;
+            return zumaOpeningTexture;
         }
 
         IReadOnlyList<string> eliteMechanicalDeviceTexture = ResolveEliteMechanicalDeviceVariantTexture(
@@ -1640,15 +1675,15 @@ internal static class LithTechModelMeshTextureResolver
         return [candidate.OutputPath];
     }
 
-    private static IReadOnlyList<string> ResolveZumaMachineDragonOpening2Texture(
+    private static IReadOnlyList<string> ResolveZumaMachineDragonOpeningTexture(
         ExactTextureIndex index,
         string modelPath,
         string meshName,
-        int slotIndex)
+        int slotIndex, bool preview)
     {
         const string modelDirectory = "Models/ZUMA/";
         if (!modelPath.StartsWith(modelDirectory, StringComparison.OrdinalIgnoreCase) ||
-            !ZumaMachineDragonOpening2MeshNames.Contains(meshName) ||
+            !ZumaMachineDragonOpeningMeshNames.Contains(meshName) ||
             slotIndex is not (0 or 1))
         {
             return [];
@@ -1661,10 +1696,12 @@ internal static class LithTechModelMeshTextureResolver
             // Opening2 preserves the same 21 auxiliary mesh UV layouts; its
             // differently tessellated body keeps the canonical AI_MachineDragon
             // body name and bounds used by the CFT-mapped AI_DragonHead model.
+            "MachineDragonOpening1" when preview => "AI_DragonHead",
             "MachineDragonOpening2" => "AI_DragonHead",
             // The two Opening*_M-motion models have identical complete mesh,
             // slot, and UV layouts, and Opening1's actual audit resolves to
             // the ZUMA BasicCube atlas.
+            "MachineDragonOpening1_M-motion" when preview => "AI_BasicCube",
             "MachineDragonOpening2_M-motion" => "AI_BasicCube",
             _ => string.Empty
         };

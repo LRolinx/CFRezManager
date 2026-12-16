@@ -81,6 +81,8 @@ internal static partial class LithTechModelTextureConfigIndex
         var effects = new Lazy<Dictionary<string, List<Dictionary<int, string>>>>(() => EffectTextures(index));
         var knownMeshes = new Lazy<Func<string, string, int, IReadOnlyList<string>>>(() =>
             LithTechModelMeshTextureResolver.CreateKnownPreviewResolver(index.ResourcePaths));
+        var sceneFamilies = new Lazy<Func<string, int[], Dictionary<int, string>>>(() =>
+            LithTechModelMeshTextureResolver.CreateSceneFamilyResolver(index.ResourcePaths));
 
         Lazy<ILookup<string, CftModelTextureMapping>> Rows(string table) => new(() => index.AllItems
             .Where(file => Path.GetFileName(file.Path).Equals(table, StringComparison.OrdinalIgnoreCase))
@@ -99,9 +101,28 @@ internal static partial class LithTechModelTextureConfigIndex
             if (!IsKnownModelPathRoot(path))
             {
                 string key = NormalizeKey(reference);
-                int start = new[] { "/FX/", "/FX2/", "/FX3/", "/FX_MAP/", "/FX_MAP2/" }
+                int start = new[] { "/FX/", "/FX2/", "/FX3/", "/FX_MAP/", "/FX_MAP2/", "/MAP2/" }
                     .Max(folder => key.LastIndexOf(folder, StringComparison.OrdinalIgnoreCase));
                 if (start >= 0) key = key[(start + 1)..];
+                bool inherited = false;
+                if (key.StartsWith("MAP2/", StringComparison.OrdinalIgnoreCase) && !effects.Value.ContainsKey(key))
+                {
+                    string fx = "FX2/" + key["MAP2/".Length..];
+                    if (effects.Value.ContainsKey(fx) && MatchesEffectCopies(index, fx, document))
+                    {
+                        key = fx;
+                        inherited = true;
+                    }
+                }
+                // These numbered scene copies have no FXF row. Require an exact
+                // geometry, index, UV and slot match to the catalog model.
+                const string breakModel = "FX2/AI/AI_Break/AI2_Break.ltb";
+                if (!effects.Value.ContainsKey(key) && IsBreakSceneCopy(key) &&
+                    effects.Value.ContainsKey(breakModel) && MatchesEffectCopies(index, breakModel, document))
+                {
+                    key = breakModel;
+                    inherited = true;
+                }
                 if (!effects.Value.TryGetValue(key, out var sets))
                 {
                     // Only infer a single diffuse slot for models absent from the FX catalog.
@@ -110,7 +131,7 @@ internal static partial class LithTechModelTextureConfigIndex
                 }
                 var variants = DistinctSkins(sets.Select(set => set.Where(pair => slots.Contains(pair.Key))
                     .ToDictionary(pair => pair.Key, pair => pair.Value)), Path.GetFileNameWithoutExtension(key));
-                return new([], variants, []);
+                return new([], variants, []) { IsPalette = inherited };
             }
             if (path.StartsWith("UCC/ModelAssets/", StringComparison.OrdinalIgnoreCase))
             {
@@ -160,7 +181,42 @@ internal static partial class LithTechModelTextureConfigIndex
 
             int[] missing = slots.Where(s => !common.ContainsKey(s)).ToArray();
             if (missing.Length == 0) return new(common, [], []);
-            var skins = SkinChoices(dictionary, path, missing);
+            var skins = SkinChoices(dictionary, path, missing)
+                .OrderByDescending(skin => skin.Paths.Values.Count(index.ResourcePaths.Contains))
+                .ToArray();
+            if (skins.Length == 0 && path.StartsWith("Models/", StringComparison.OrdinalIgnoreCase) &&
+                !path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase) &&
+                !path.StartsWith("Models/SocketItem/", StringComparison.OrdinalIgnoreCase) &&
+                !path.StartsWith("Models/Character/", StringComparison.OrdinalIgnoreCase))
+            {
+                var family = sceneFamilies.Value(path, slots);
+                if (family.Count == 0 && path.EndsWith("-motion", StringComparison.OrdinalIgnoreCase))
+                {
+                    string parent = path[..^"-motion".Length];
+                    if (parent.EndsWith("_M", StringComparison.OrdinalIgnoreCase)) parent = parent[..^2];
+                    family = sceneFamilies.Value(parent, slots);
+                    if (family.Count > 0)
+                    {
+                        var copies = PreviewModelItems(index, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { parent })
+                            .Where(item => item.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase)).ToArray();
+                        var decoded = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
+                        foreach (int slot in family.Keys.ToArray())
+                        {
+                            if (copies.Length == 0 || GetPlayerViewArmTextureUvSignature(document, slot) is not { } signature ||
+                                !copies.All(copy => TryDecodeSlotInheritanceModel(copy, GetModelResourcePath(copy), decoded)
+                                    is { } model && GetPlayerViewArmTextureUvSignature(model, slot) == signature))
+                                family.Remove(slot);
+                        }
+                    }
+                }
+                if (family.All(pair => !common.TryGetValue(pair.Key, out var existing) ||
+                    existing.Equals(pair.Value, StringComparison.OrdinalIgnoreCase)))
+                {
+                    foreach (var pair in family) common.TryAdd(pair.Key, pair.Value);
+                    missing = missing.Where(slot => !common.ContainsKey(slot)).ToArray();
+                    if (missing.Length == 0) return new(common, [], []);
+                }
+            }
             if (path.StartsWith("Models/", StringComparison.OrdinalIgnoreCase))
             {
                 var alternatives = new Dictionary<int, IReadOnlyList<string>>();
@@ -217,7 +273,8 @@ internal static partial class LithTechModelTextureConfigIndex
             bool namedArm = document.Meshes.Any(m => m.TextureSlotIndices is [1, ..] && IsViewLimb(m.Name, 1));
             bool verifiedForearm = namedHand && !namedArm && IsArmSlot(document, 1);
             bool namedPair = namedHand && (namedArm || verifiedForearm);
-            if (path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase) &&
+            bool externalView = path.StartsWith("Models/Ampoule/PV-", StringComparison.OrdinalIgnoreCase);
+            if ((externalView || path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase)) &&
                 (namedPair || arms.Any(a => a.Paths.ContainsKey(0) && a.Paths.ContainsKey(1))))
             {
                 if (namedPair && arms.Length == 0 && skins.Any(IsHandArmPair) &&
@@ -252,7 +309,7 @@ internal static partial class LithTechModelTextureConfigIndex
                 }
                 if (skins.Length == 0 && missing.Contains(2) && !common.ContainsKey(2) &&
                     !arms.Any(a => a.Paths.ContainsKey(2)) &&
-                    ViewBodyCandidate(index, path, document) is { } candidate)
+                    ViewBodyCandidate(index, externalView ? "Models/PLAYERVIEW/" + Path.GetFileName(path) : path, document) is { } candidate)
                 {
                     skins = [new PreviewSkin(Path.GetFileName(candidate), new Dictionary<int, string> { [2] = candidate })];
                     inferred = true;
@@ -264,6 +321,28 @@ internal static partial class LithTechModelTextureConfigIndex
             }
             return new(common, skins, arms);
         };
+    }
+
+    private static bool IsBreakSceneCopy(string path) =>
+        (path.StartsWith("MAP2/AI/AI_Break/", StringComparison.OrdinalIgnoreCase) ||
+         path.StartsWith("FX2/AI/AI_Break/", StringComparison.OrdinalIgnoreCase)) &&
+        path.Count(c => c == '/') == 3 &&
+        Path.GetFileName(path).ToUpperInvariant() is "AI_BREAK_01.LTB" or "AI_BREAK_02.LTB" or "AI_BREAK_03.LTB";
+
+    private static bool MatchesEffectCopies(TextureConfigIndex index, string path, LithTechModelDocument document)
+    {
+        var copies = index.ModelResourceItems.Where(item =>
+            NormalizeKey(item.ArchiveFile?.FullPath ?? item.OutputRelativePath).Equals(path, StringComparison.OrdinalIgnoreCase));
+        var decoded = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
+        bool matched = false;
+        foreach (var copy in copies)
+        {
+            var model = TryDecodeSlotInheritanceModel(copy, GetModelResourcePath(copy), decoded);
+            if (model == null || !LithTechModelMeshTextureResolver.HaveIdenticalMeshGeometryAndTextureSlots(document, model))
+                return false;
+            matched = true;
+        }
+        return matched;
     }
 
     private static bool IsHandArmPair(PreviewSkin skin) =>

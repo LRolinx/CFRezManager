@@ -28,7 +28,7 @@ public partial class ModelPreviewWindow
             if (dir.Name.Equals("ArmModel", StringComparison.OrdinalIgnoreCase) &&
                 dir.Parent.Name.Equals("PLAYERVIEW", StringComparison.OrdinalIgnoreCase) &&
                 dir.Parent.Parent?.Name.Equals("Models", StringComparison.OrdinalIgnoreCase) == true) continue;
-            if (!new[] { "Models", "ArmModel", "UCC", "FX", "FX2", "FX3", "FX_MAP", "FX_MAP2" }
+            if (!new[] { "Models", "ArmModel", "UCC", "FX", "FX2", "FX3", "FX_MAP", "FX_MAP2", "MAP2" }
                 .Contains(dir.Name, StringComparer.OrdinalIgnoreCase)) continue;
             if (dir.Parent.Parent == null) return;
             _textureIndex = new PreviewTextureIndex(dir.Parent.FullName);
