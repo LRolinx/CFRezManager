@@ -314,6 +314,12 @@ internal static class LithTechObjExportCommand
         }
 
         LithTechObjExportResult result = LithTechObjExporter.Export(options.OutputPath, sources);
+        if (result.MissingTextureCount > 0)
+        {
+            Console.Error.WriteLine($"Warning: OBJ exported with missing textures on {result.MissingTextureCount} mesh(es). " +
+                "Textures may be in other REZ archives. Set --root to the full game directory. " +
+                $"Report: {result.TextureReportPath}");
+        }
         mappingReportPath = result.MissingTextureCount == 0
             ? string.Empty
             : LithTechTextureMappingScanner.WriteReport(result.ObjPath, root, sources);

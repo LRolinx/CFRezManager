@@ -341,6 +341,10 @@ public partial class MainWindow : Window
             ["NoModelsToExport"] = ("\u6ca1\u6709\u53ef\u5bfc\u51fa\u7684\u6a21\u578b", "No exportable models"),
             ["DecodingModelObjExport"] = ("\u6b63\u5728\u89e3\u7801\u6a21\u578b {0:N0}/{1:N0}: {2}", "Decoding model {0:N0}/{1:N0}: {2}"),
             ["WritingModelObjExport"] = ("\u6b63\u5728\u5199\u5165 OBJ...", "Writing OBJ..."),
+            ["ObjMissingTexturesTitle"] = ("模型贴图缺失", "Missing model textures"),
+            ["ObjMissingTextures"] = ("OBJ 已导出，{0:N0} 个网格未能导出贴图。", "OBJ exported. Textures could not be exported for {0:N0} mesh(es)."),
+            ["ObjSingleArchiveHint"] = ("当前只加载了一个 REZ 包，贴图可能在其他包中。请打开包含全部 REZ 包的游戏根目录后重试。", "Only one REZ archive is loaded. Textures may be in other archives. Open the game root containing all REZ archives and try again."),
+            ["ObjResourceRootHint"] = ("请确认已打开完整的游戏资源目录。缺图详情见下方报告。", "Check that the full game resource directory is open. See the report below for details."),
             ["ExportedModelObjResult"] = ("\u5df2\u5bfc\u51fa OBJ: {0:N0} \u4e2a\u6a21\u578b, {1:N0} \u4e2a\u7f51\u683c, \u5df2\u5bfc\u51fa\u8d34\u56fe {2:N0} \u4e2a, \u7f3a\u5931 {3:N0} \u4e2a, \u8df3\u8fc7 {4:N0} \u4e2a; OBJ: {5}; MTL: {6}; \u8d34\u56fe\u76ee\u5f55: {7}; \u8bca\u65ad\u62a5\u544a: {8}", "Exported OBJ: {0:N0} models, {1:N0} meshes, {2:N0} textures exported, {3:N0} missing, skipped {4:N0}; OBJ: {5}; MTL: {6}; texture folder: {7}; diagnostics: {8}"),
             ["NoDiagnosticsReport"] = ("\u65e0", "none"),
             ["ExportObjFailed"] = ("OBJ \u5bfc\u51fa\u5931\u8d25", "OBJ export failed"),
@@ -1003,6 +1007,7 @@ public partial class MainWindow : Window
             SetStatus("PreparingModelObjExport");
 
             ExplorerItem? exportRoot = _rootItem;
+            bool singleArchive = _archiveCount == 1;
             if (exportRoot is not null)
             {
                 await Task.Run(() => LoadItemsForExtraction(new[] { exportRoot }));
@@ -1097,6 +1102,14 @@ public partial class MainWindow : Window
                 result.ExportResult.MtlPath,
                 result.ExportResult.TextureDirectoryPath,
                 GetObjExportDiagnosticPath(result.ExportResult, result.MappingReportPath));
+            if (result.ExportResult.MissingTextureCount > 0)
+            {
+                string message = FormatText("ObjMissingTextures", result.ExportResult.MissingTextureCount)
+                    + "\n\n" + T(singleArchive ? "ObjSingleArchiveHint" : "ObjResourceRootHint")
+                    + "\n\n" + result.ExportResult.TextureReportPath;
+                System.Windows.MessageBox.Show(this, message, T("ObjMissingTexturesTitle"),
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
         catch (Exception ex)
         {

@@ -2,6 +2,8 @@
 
 [RF017 贴图冲突核查表（36 条路径，8 组来源）](docs/asset-mapping-register.md#rf017-texture-conflicts)
 
+OBJ 导出后如有网格缺图，窗口会提示一次并列出报告路径。若只加载了一个 REZ 包，可打开包含全部资源包的游戏根目录后重试。命令行会将警告写入标准错误，已导出的模型仍保留。
+
 OBJ 导出先按路径和文件名索引 DAT，命中后才解压并读取贴图引用。同一地图的多个别名共享读取结果。同一网格的布局与 UV 签名可复用，不同网格独立校验。臂模比对按路径释放完整模型，只保留签名。局部映射证据不足时仍会检查全目录模型，首次导出可能耗时较长。[完整游戏目录单模型实测](docs/asset-mapping-register.md#full-root-obj-check)耗时 18 分 47 秒，最高采样私有内存为 10.6 GiB。
 
 English documentation is available in [README.en.md](README.en.md).

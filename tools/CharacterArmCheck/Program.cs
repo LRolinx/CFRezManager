@@ -61,6 +61,21 @@ static partial class Program
                 Call(owner, method, sampleMesh with { TriangleIndices = [] }) is null);
         }
         var root = (ExplorerItem)Call("LithTechObjExportCommand", "BuildDirectoryTree", source)!;
+        string isolated = Path.Combine(run, "isolated");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(isolated, ModelPath))!);
+        File.WriteAllBytes(Path.Combine(isolated, ModelPath), Model());
+        string missingObj = Path.Combine(run, "missing.obj");
+        string[] missingArgs = ["--export-obj", "--root", isolated, "--model", ModelPath, "--output", missingObj];
+        TextWriter stderr = Console.Error;
+        using (var warnings = new StringWriter())
+        {
+            int exitCode;
+            try { Console.SetError(warnings); exitCode = (int)Call("LithTechObjExportCommand", "Run", (object)missingArgs)!; }
+            finally { Console.SetError(stderr); }
+            Check("missing textures preserve OBJ and warn once", exitCode == 0 && File.Exists(missingObj) &&
+                warnings.ToString().Split("Warning:").Length == 2 && warnings.ToString().Contains("--root") &&
+                warnings.ToString().Contains("missing_texture_report.txt"));
+        }
         Call("LithTechObjExportCommand", "LoadAllArchives", root);
         var resolver = (Func<string, string, int, IReadOnlyList<string>>)Call("LithTechModelTextureConfigIndex", "CreateTextureContextSlotResolver", root)!;
         foreach (int row in new[] { 0, 1 }) foreach (string side in new[] { "GR", "BL" })
@@ -74,8 +89,10 @@ static partial class Program
             int code;
             using (var log = new StringWriter())
             {
-                try { Console.SetOut(log); code = (int)Call("LithTechObjExportCommand", "Run", (object)command)!; }
-                finally { Console.SetOut(stdout); }
+                using var errors = new StringWriter();
+                try { Console.SetOut(log); Console.SetError(errors); code = (int)Call("LithTechObjExportCommand", "Run", (object)command)!; }
+                finally { Console.SetOut(stdout); Console.SetError(stderr); }
+                Check($"CLI row {row} {side} has no missing texture warning", errors.ToString().Length == 0);
                 File.WriteAllText(Path.ChangeExtension(obj, ".log"), log.ToString());
             }
             Check($"CLI row {row} {side} succeeds", code == 0);

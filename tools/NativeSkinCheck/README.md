@@ -2,6 +2,8 @@
 
 [RF017 texture conflicts across 36 paths and eight archive combinations](../../docs/asset-mapping-register.md#rf017-texture-conflicts)
 
+Missing mesh textures trigger an OBJ warning. Native skin checks still use the exported geometry and slot reports.
+
 The 90 native skin checks also run with the bounded model cache. Parent and child slot summaries stay separate for each physical copy.
 
 Run on Windows with the .NET 8 SDK:
