@@ -2,7 +2,7 @@
 
 [CF Rez Manager](../../README.en.md)
 
-The [model viewer](../../README.en.md#features) binds the first compatible motion library and starts playback automatically, updating vertex positions while retaining the existing mesh materials and UVs. The viewer caches texture paths and copy validation results within one resource tree. These checks use fresh trees for conflicting copies. The checks cover explicit archive selection, ambiguous export fallback, sparse FXF slots, hand meshes sharing slots with counters, first-person texture priority and accessory filenames shared by male and female models. Sprite materials use a still frame. Unresolved slots retain their solid material. For FX models absent from the catalog, the viewer accepts a unique matching DTX name only for a single slot numbered zero.
+The [model viewer](../../README.en.md#features) binds the first compatible motion library and starts playback automatically, updating vertex positions while retaining the existing mesh materials and UVs. The viewer caches texture paths and copy validation results within one resource tree. These checks use fresh trees for conflicting copies. The checks cover explicit archive selection, ambiguous export fallback, sparse FXF slots, hand meshes sharing slots with counters, parent-folder lookup, scene atlas bindings, first-person texture priority and accessory filenames shared by male and female models. Sprite materials use a still frame. Unresolved slots retain their solid material. For FX models absent from the catalog, the viewer accepts a unique matching DTX name only for a single slot numbered zero.
 
 The [Blender check](../CharacterArmCheck/README.md) verifies that exported images are packed and missing textures leave geometry importable.
 

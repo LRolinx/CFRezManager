@@ -2,7 +2,7 @@
 
 [CF Rez Manager](../../README.en.md)
 
-Thirteen WPF checks cover UV stability, front and back materials, autoplay, pause, clip navigation, the clip list, interpolated vertex motion, stable framing, restart, bind-pose restoration and static fallback. The test window stays off screen. In the viewer, switching materials retains the active clip and mesh bindings. With multiple clips, check that the arrows wrap between the first and last clips without selecting Bind pose. To check automatic binding with multiple archives, verify that the first compatible library automatically plays its first clip with a positive duration. Switching models reuses texture indexes. Texture candidates leave each mesh’s UVs and skin weights intact.
+Thirteen WPF checks cover UV stability, front and back materials, autoplay, pause, clip navigation, the clip list, interpolated vertex motion, stable framing, restart, bind-pose restoration and static fallback. The test window stays off screen. In the viewer, switching materials retains the active clip and mesh bindings. With multiple clips, check that the arrows wrap between the first and last clips without selecting Bind pose. To check automatic binding with multiple archives, verify that the first compatible library automatically plays its first clip with a positive duration. Switching models reuses texture indexes. The viewer can use forearm bone weights to recognize an unnamed arm mesh without changing its UVs or weights.
 
 The [Blender import](../../README.en.md#import-into-blender) uses the native skeleton and weights alongside the OBJ material data. The optional pose audit compares live samples with every channel key in the report.
 

@@ -143,6 +143,23 @@ internal static class Program
             view("Models/Character/PV-Test", _ => true) != null)
             throw new Exception("Unexpected player-view texture candidate");
         Results.Add("Player-view same-folder texture priority\texact first\texact first\tpassed");
+        var sharedView = config.GetMethod("SharedViewTexture", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, Func<string, bool>, string?>>();
+        if (sharedView("Models/PLAYERVIEW/Family/PV-Test_WOMAN_GR", p => p == shared) != shared ||
+            sharedView("Models/PLAYERVIEW/Folder/Family/PV-Test", p => p == shared) != null ||
+            sharedView(target, _ => true) != null)
+            throw new Exception("Unexpected shared texture directory");
+        Results.Add("Player-view parent lookup\tone level\tone level\tpassed");
+        var factory = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelMeshTextureResolver")!
+            .GetMethod("CreateKnownPreviewResolver", BindingFlags.Static | BindingFlags.NonPublic)!;
+        const string tile = "MAP30/AI3_Tower_Elevator/AI3_Tower1F_201.DTX";
+        const string ceiling = "Models/AI3HELLTOWER/AI3_Tower_elevator_1F_Ceiling.ltb";
+        var known = (Func<string, string, int, IReadOnlyList<string>>)factory.Invoke(null, [new[] { tile }])!;
+        if (known("Models/Other/Test.ltb", "AI3_Tower_201", 0).Count != 0 ||
+            known(ceiling, "AI3_Tower_201", 1).Count != 0 ||
+            !known(ceiling, "AI3_Tower_201", 0).SequenceEqual([tile]))
+            throw new Exception("Unexpected scene atlas binding");
+        Results.Add("Scene atlas scope\tmodel and slot\tmodel and slot\tpassed");
         var socket = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
             .GetMethod("SocketTextureCandidates", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, Func<string, bool>, string[]>>();

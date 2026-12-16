@@ -8,6 +8,7 @@ internal sealed record PreviewMaterials(Dictionary<int, string> Base, PreviewSki
     public PreviewSkin[] Sources { get; init; } = [];
     public bool IsPalette { get; init; }
     public bool NamedArmsOnly { get; init; }
+    public bool VerifiedForearmSlot { get; init; }
 }
 
 internal static partial class LithTechModelTextureConfigIndex
@@ -78,6 +79,8 @@ internal static partial class LithTechModelTextureConfigIndex
         // Isolate preview caches from full export, which can expand unscoped mappings.
         var index = BuildIndex(root) with { PreviewOnly = true };
         var effects = new Lazy<Dictionary<string, List<Dictionary<int, string>>>>(() => EffectTextures(index));
+        var knownMeshes = new Lazy<Func<string, string, int, IReadOnlyList<string>>>(() =>
+            LithTechModelMeshTextureResolver.CreateKnownPreviewResolver(index.ResourcePaths));
 
         Lazy<ILookup<string, CftModelTextureMapping>> Rows(string table) => new(() => index.AllItems
             .Where(file => Path.GetFileName(file.Path).Equals(table, StringComparison.OrdinalIgnoreCase))
@@ -158,6 +161,29 @@ internal static partial class LithTechModelTextureConfigIndex
             int[] missing = slots.Where(s => !common.ContainsKey(s)).ToArray();
             if (missing.Length == 0) return new(common, [], []);
             var skins = SkinChoices(dictionary, path, missing);
+            if (path.StartsWith("Models/", StringComparison.OrdinalIgnoreCase))
+            {
+                var alternatives = new Dictionary<int, IReadOnlyList<string>>();
+                foreach (int slot in missing.Where(s => !skins.Any(skin => skin.Paths.ContainsKey(s))))
+                {
+                    var meshes = document.Meshes.Where(m => m.TextureSlotIndices is [var primary, ..] && primary == slot);
+                    var matches = meshes.Select(m => knownMeshes.Value(path + ".ltb", m.Name, slot)).ToArray();
+                    if (matches.Length == 0 || matches[0].Count == 0 ||
+                        matches.Any(set => !set.SequenceEqual(matches[0], StringComparer.OrdinalIgnoreCase))) continue;
+                    if (matches[0].Count == 1) common[slot] = matches[0][0];
+                    else alternatives.Add(slot, matches[0]);
+                }
+                // Multiple atlases are alternatives for the whole model, not an ordered list of slots.
+                if (skins.Length == 0 && alternatives.Count == missing.Length &&
+                    alternatives.Values.All(v => v.SequenceEqual(alternatives.Values.First(), StringComparer.OrdinalIgnoreCase)))
+                {
+                    return new(common, alternatives.Values.First().Select(texture =>
+                        new PreviewSkin(Path.GetFileName(texture), missing.ToDictionary(s => s, _ => texture))).ToArray(), [])
+                        { IsPalette = true };
+                }
+                missing = missing.Where(slot => !common.ContainsKey(slot)).ToArray();
+                if (missing.Length == 0) return new(common, [], []);
+            }
             // A missing body file should not suppress a separately named face or hair texture.
             if (path.StartsWith("Models/Character/", StringComparison.OrdinalIgnoreCase))
             {
@@ -187,8 +213,10 @@ internal static partial class LithTechModelTextureConfigIndex
                 && ViewTextureCandidate(path[..^"_M-motion".Length], index.ResourcePaths.Contains) is { } motion)
                 return new([], [new PreviewSkin(Path.GetFileName(motion), new Dictionary<int, string> { [0] = motion })], [])
                     { IsPalette = true };
-            bool namedPair = document.Meshes.Any(m => m.TextureSlotIndices is [0, ..] && IsViewLimb(m.Name, 0)) &&
-                document.Meshes.Any(m => m.TextureSlotIndices is [1, ..] && IsViewLimb(m.Name, 1));
+            bool namedHand = document.Meshes.Any(m => m.TextureSlotIndices is [0, ..] && IsViewLimb(m.Name, 0));
+            bool namedArm = document.Meshes.Any(m => m.TextureSlotIndices is [1, ..] && IsViewLimb(m.Name, 1));
+            bool verifiedForearm = namedHand && !namedArm && IsArmSlot(document, 1);
+            bool namedPair = namedHand && (namedArm || verifiedForearm);
             if (path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase) &&
                 (namedPair || arms.Any(a => a.Paths.ContainsKey(0) && a.Paths.ContainsKey(1))))
             {
@@ -221,7 +249,10 @@ internal static partial class LithTechModelTextureConfigIndex
                     skins = [new PreviewSkin(Path.GetFileName(candidate), new Dictionary<int, string> { [2] = candidate })];
                     inferred = true;
                 }
-                return new(common, skins, arms) { IsPalette = inferred, NamedArmsOnly = namedPair };
+                return new(common, skins, arms)
+                {
+                    IsPalette = inferred, NamedArmsOnly = namedPair, VerifiedForearmSlot = verifiedForearm
+                };
             }
             return new(common, skins, arms);
         };
@@ -241,6 +272,19 @@ internal static partial class LithTechModelTextureConfigIndex
     private static string? ViewBodyCandidate(TextureConfigIndex index, string path, LithTechModelDocument document)
     {
         if (ViewTextureCandidate(path, index.ResourcePaths.Contains) is { } direct) return direct;
+        var parts = document.Meshes.Where(m => m.TextureSlotIndices is [2, ..])
+            .Select(m => m.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(2).ToArray();
+        if (parts is [var part] && part.EndsWith("_new", StringComparison.OrdinalIgnoreCase))
+        {
+            string family = "PV-" + part[..^4];
+            if (StripViewSuffix(Path.GetFileName(path)).Replace("_", "").Equals(
+                    family.Replace("_", ""), StringComparison.OrdinalIgnoreCase))
+            {
+                string map = "ModelTextures/" + path["Models/".Length..(path.LastIndexOf('/') + 1)] + family + "_Map.dtx";
+                if (index.ResourcePaths.Contains(map)) return map;
+            }
+        }
+        if (SharedViewTexture(path, index.ResourcePaths.Contains) is { } shared) return shared;
         if (PreviewBasePath(path) is not { } parent ||
             ViewTextureCandidate(parent, index.ResourcePaths.Contains) is not { } candidate ||
             GetPlayerViewArmTextureUvSignature(document, 2) is not { } signature) return null;
@@ -252,19 +296,41 @@ internal static partial class LithTechModelTextureConfigIndex
             GetPlayerViewArmTextureUvSignature(model, 2) == signature) ? candidate : null;
     }
 
+    internal static string? SharedViewTexture(string path, Func<string, bool> exists)
+    {
+        if (!path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase)) return null;
+        string file = Path.GetFileName(path);
+        if (!file.StartsWith("PV-", StringComparison.OrdinalIgnoreCase)) return null;
+        string folder = path[..^file.Length].TrimEnd('/');
+        const string root = "Models/PLAYERVIEW";
+        // A model family can have its own directory while sharing textures one level up.
+        if (folder.Length <= root.Length) return null;
+        string parent = folder[..folder.LastIndexOf('/')];
+        string? result = ViewTextureCandidate(parent + "/" + file, exists);
+        if (result != null) return result;
+        file = StripViewSuffix(file);
+        if (!file.EndsWith("_Remot", StringComparison.OrdinalIgnoreCase)) return null;
+        return ViewTextureCandidate(parent + "/" + file[..^6], exists);
+    }
+
     internal static string? ViewTextureCandidate(string path, Func<string, bool> exists)
     {
         if (!path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase) ||
             !Path.GetFileName(path).StartsWith("PV-", StringComparison.OrdinalIgnoreCase)) return null;
         string stem = "ModelTextures/" + path["Models/".Length..];
         if (exists(stem + ".dtx")) return stem + ".dtx";
+        var shared = StripViewSuffix(stem);
+        return shared != stem && exists(shared + ".dtx") ? shared + ".dtx" : null;
+    }
+
+    private static string StripViewSuffix(string stem)
+    {
         foreach (string suffix in new[] { "_WOMAN_BL", "_WOMAN_GR", "_WOMAN_SP", "_BL", "_GR", "_SP" })
         {
             if (!stem.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) continue;
-            var shared = stem[..^suffix.Length] + ".dtx";
-            return exists(shared) ? shared : null;
+            return stem[..^suffix.Length];
         }
-        return null;
+        return stem;
     }
 
     internal static string[] SocketTextureCandidates(string path, Func<string, bool> exists)

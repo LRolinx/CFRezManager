@@ -865,101 +865,8 @@ internal static class LithTechModelMeshTextureResolver
             return playerViewArmTexture;
         }
 
-        IReadOnlyList<string> pvDeAngelicBeastTexture = ResolvePvDeAngelicBeastTexture(index, modelPath, slotIndex);
-        if (pvDeAngelicBeastTexture.Count > 0)
-        {
-            return pvDeAngelicBeastTexture;
-        }
-
-        IReadOnlyList<string> pvScarLightAngelicBeastTexture = ResolvePvScarLightAngelicBeastTexture(
-            index,
-            modelPath,
-            meshName,
-            slotIndex);
-        if (pvScarLightAngelicBeastTexture.Count > 0)
-        {
-            return pvScarLightAngelicBeastTexture;
-        }
-
-        IReadOnlyList<string> pvAnniv18thHkg36cTexture = ResolvePvAnniv18thHkg36cTexture(
-            index,
-            modelPath,
-            meshName,
-            slotIndex);
-        if (pvAnniv18thHkg36cTexture.Count > 0)
-        {
-            return pvAnniv18thHkg36cTexture;
-        }
-
-        IReadOnlyList<string> battleShipOpeningBigCrawlerTexture = ResolveBattleShipOpeningBigCrawlerTexture(
-            index,
-            modelPath,
-            meshName,
-            slotIndex);
-        if (battleShipOpeningBigCrawlerTexture.Count > 0)
-        {
-            return battleShipOpeningBigCrawlerTexture;
-        }
-
-        IReadOnlyList<string> zumaMachineDragonOpening2Texture = ResolveZumaMachineDragonOpening2Texture(
-            index,
-            modelPath,
-            meshName,
-            slotIndex);
-        if (zumaMachineDragonOpening2Texture.Count > 0)
-        {
-            return zumaMachineDragonOpening2Texture;
-        }
-
-        IReadOnlyList<string> eliteMechanicalDeviceTexture = ResolveEliteMechanicalDeviceVariantTexture(
-            index,
-            modelPath,
-            meshName,
-            slotIndex);
-        if (eliteMechanicalDeviceTexture.Count > 0)
-        {
-            return eliteMechanicalDeviceTexture;
-        }
-
-        IReadOnlyList<string> ai3HellTowerElevatorCeilingTexture = ResolveAi3HellTowerElevatorCeilingTexture(
-            index,
-            modelPath,
-            meshName,
-            slotIndex);
-        if (ai3HellTowerElevatorCeilingTexture.Count > 0)
-        {
-            return ai3HellTowerElevatorCeilingTexture;
-        }
-
-        IReadOnlyList<string> aiGigantPredatorMotionTexture = ResolveAiGigantPredatorMotionTexture(
-            index,
-            modelPath,
-            meshName,
-            slotIndex);
-        if (aiGigantPredatorMotionTexture.Count > 0)
-        {
-            return aiGigantPredatorMotionTexture;
-        }
-
-        IReadOnlyList<string> pvBoxCubeArmTexture = ResolvePvBoxCubeArmTexture(
-            index,
-            modelPath,
-            meshName,
-            slotIndex);
-        if (pvBoxCubeArmTexture.Count > 0)
-        {
-            return pvBoxCubeArmTexture;
-        }
-
-        IReadOnlyList<string> pvNanoAssassinKnifeTextures = ResolvePvNanoAssassinKnifeTextures(
-            index,
-            modelPath,
-            meshName,
-            slotIndex);
-        if (pvNanoAssassinKnifeTextures.Count > 0)
-        {
-            return pvNanoAssassinKnifeTextures;
-        }
+        var known = ResolveKnownMesh(index, modelPath, meshName, slotIndex);
+        if (known.Count > 0) return known;
 
         IReadOnlyList<string> modelFolderExact = ResolveModelFolderExactTexture(index, modelPath, candidateBaseName);
         if (modelFolderExact.Count > 0)
@@ -1395,7 +1302,127 @@ internal static class LithTechModelMeshTextureResolver
         }
     }
 
-    private static IReadOnlyList<string> ResolvePvInkTexture(MeshTextureIndex index, string modelPath, int slotIndex)
+    // Share the explicit model rules without building the exporter's full model and motion indexes.
+    internal static Func<string, string, int, IReadOnlyList<string>> CreateKnownPreviewResolver(IEnumerable<string> resources)
+    {
+        var paths = resources.Where(p => p.EndsWith(".dtx", StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        Dictionary<string, DtxCandidate> Unique(IEnumerable<string> candidates, Func<string, string> key) =>
+            candidates.GroupBy(key, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() == 1)
+                .ToDictionary(g => g.Key, g => new DtxCandidate(g.First(), g.First(), []), StringComparer.OrdinalIgnoreCase);
+        var index = new ExactTextureIndex(
+            Unique(paths, p => Path.GetFileNameWithoutExtension(p)),
+            Unique(paths.Where(p => p.StartsWith("ModelTextures/", StringComparison.OrdinalIgnoreCase)),
+                p => p[..(p.LastIndexOf('/') + 1)] + NormalizeTextureBaseName(Path.GetFileNameWithoutExtension(p))));
+        return (model, name, slot) =>
+        {
+            var direct = ResolvePvInkTexture(index, model, slot);
+            return direct.Count > 0 ? direct : ResolveKnownMesh(index, model, NormalizeMeshName(name), slot);
+        };
+    }
+
+    private static IReadOnlyList<string> ResolveKnownMesh(ExactTextureIndex index, string modelPath, string meshName, int slotIndex)
+    {
+        IReadOnlyList<string> pvDeAngelicBeastTexture = ResolvePvDeAngelicBeastTexture(index, modelPath, slotIndex);
+        if (pvDeAngelicBeastTexture.Count > 0)
+        {
+            return pvDeAngelicBeastTexture;
+        }
+
+        IReadOnlyList<string> pvScarLightAngelicBeastTexture = ResolvePvScarLightAngelicBeastTexture(
+            index,
+            modelPath,
+            meshName,
+            slotIndex);
+        if (pvScarLightAngelicBeastTexture.Count > 0)
+        {
+            return pvScarLightAngelicBeastTexture;
+        }
+
+        IReadOnlyList<string> pvAnniv18thHkg36cTexture = ResolvePvAnniv18thHkg36cTexture(
+            index,
+            modelPath,
+            meshName,
+            slotIndex);
+        if (pvAnniv18thHkg36cTexture.Count > 0)
+        {
+            return pvAnniv18thHkg36cTexture;
+        }
+
+        IReadOnlyList<string> battleShipOpeningBigCrawlerTexture = ResolveBattleShipOpeningBigCrawlerTexture(
+            index,
+            modelPath,
+            meshName,
+            slotIndex);
+        if (battleShipOpeningBigCrawlerTexture.Count > 0)
+        {
+            return battleShipOpeningBigCrawlerTexture;
+        }
+
+        IReadOnlyList<string> zumaMachineDragonOpening2Texture = ResolveZumaMachineDragonOpening2Texture(
+            index,
+            modelPath,
+            meshName,
+            slotIndex);
+        if (zumaMachineDragonOpening2Texture.Count > 0)
+        {
+            return zumaMachineDragonOpening2Texture;
+        }
+
+        IReadOnlyList<string> eliteMechanicalDeviceTexture = ResolveEliteMechanicalDeviceVariantTexture(
+            index,
+            modelPath,
+            meshName,
+            slotIndex);
+        if (eliteMechanicalDeviceTexture.Count > 0)
+        {
+            return eliteMechanicalDeviceTexture;
+        }
+
+        IReadOnlyList<string> ai3HellTowerElevatorCeilingTexture = ResolveAi3HellTowerElevatorCeilingTexture(
+            index,
+            modelPath,
+            meshName,
+            slotIndex);
+        if (ai3HellTowerElevatorCeilingTexture.Count > 0)
+        {
+            return ai3HellTowerElevatorCeilingTexture;
+        }
+
+        IReadOnlyList<string> aiGigantPredatorMotionTexture = ResolveAiGigantPredatorMotionTexture(
+            index,
+            modelPath,
+            meshName,
+            slotIndex);
+        if (aiGigantPredatorMotionTexture.Count > 0)
+        {
+            return aiGigantPredatorMotionTexture;
+        }
+
+        IReadOnlyList<string> pvBoxCubeArmTexture = ResolvePvBoxCubeArmTexture(
+            index,
+            modelPath,
+            meshName,
+            slotIndex);
+        if (pvBoxCubeArmTexture.Count > 0)
+        {
+            return pvBoxCubeArmTexture;
+        }
+
+        IReadOnlyList<string> pvNanoAssassinKnifeTextures = ResolvePvNanoAssassinKnifeTextures(
+            index,
+            modelPath,
+            meshName,
+            slotIndex);
+        if (pvNanoAssassinKnifeTextures.Count > 0)
+        {
+            return pvNanoAssassinKnifeTextures;
+        }
+
+        return [];
+    }
+
+    private static IReadOnlyList<string> ResolvePvInkTexture(ExactTextureIndex index, string modelPath, int slotIndex)
     {
         const string modelDirectory = "Models/PLAYERVIEW/";
         if (!modelPath.StartsWith(modelDirectory, StringComparison.OrdinalIgnoreCase))
@@ -1434,7 +1461,7 @@ internal static class LithTechModelMeshTextureResolver
     }
 
     private static IReadOnlyList<string> ResolvePvDeAngelicBeastTexture(
-        MeshTextureIndex index,
+        ExactTextureIndex index,
         string modelPath,
         int slotIndex)
     {
@@ -1485,7 +1512,7 @@ internal static class LithTechModelMeshTextureResolver
     }
 
     private static IReadOnlyList<string> ResolvePvScarLightAngelicBeastTexture(
-        MeshTextureIndex index,
+        ExactTextureIndex index,
         string modelPath,
         string meshName,
         int slotIndex)
@@ -1526,7 +1553,7 @@ internal static class LithTechModelMeshTextureResolver
     }
 
     private static IReadOnlyList<string> ResolvePvAnniv18thHkg36cTexture(
-        MeshTextureIndex index,
+        ExactTextureIndex index,
         string modelPath,
         string meshName,
         int slotIndex)
@@ -1580,7 +1607,7 @@ internal static class LithTechModelMeshTextureResolver
     }
 
     private static IReadOnlyList<string> ResolveBattleShipOpeningBigCrawlerTexture(
-        MeshTextureIndex index,
+        ExactTextureIndex index,
         string modelPath,
         string meshName,
         int slotIndex)
@@ -1614,7 +1641,7 @@ internal static class LithTechModelMeshTextureResolver
     }
 
     private static IReadOnlyList<string> ResolveZumaMachineDragonOpening2Texture(
-        MeshTextureIndex index,
+        ExactTextureIndex index,
         string modelPath,
         string meshName,
         int slotIndex)
@@ -1660,7 +1687,7 @@ internal static class LithTechModelMeshTextureResolver
     }
 
     private static IReadOnlyList<string> ResolveEliteMechanicalDeviceVariantTexture(
-        MeshTextureIndex index,
+        ExactTextureIndex index,
         string modelPath,
         string meshName,
         int slotIndex)
@@ -1704,7 +1731,7 @@ internal static class LithTechModelMeshTextureResolver
     }
 
     private static IReadOnlyList<string> ResolvePvBoxCubeArmTexture(
-        MeshTextureIndex index,
+        ExactTextureIndex index,
         string modelPath,
         string meshName,
         int slotIndex)
@@ -1753,7 +1780,7 @@ internal static class LithTechModelMeshTextureResolver
     }
 
     private static IReadOnlyList<string> ResolveAi3HellTowerElevatorCeilingTexture(
-        MeshTextureIndex index,
+        ExactTextureIndex index,
         string modelPath,
         string meshName,
         int slotIndex)
@@ -1778,7 +1805,7 @@ internal static class LithTechModelMeshTextureResolver
     }
 
     private static IReadOnlyList<string> ResolveAiGigantPredatorMotionTexture(
-        MeshTextureIndex index,
+        ExactTextureIndex index,
         string modelPath,
         string meshName,
         int slotIndex)
@@ -1813,7 +1840,7 @@ internal static class LithTechModelMeshTextureResolver
     }
 
     private static IReadOnlyList<string> ResolvePvNanoAssassinKnifeTextures(
-        MeshTextureIndex index,
+        ExactTextureIndex index,
         string modelPath,
         string meshName,
         int slotIndex)
@@ -2093,6 +2120,10 @@ internal static class LithTechModelMeshTextureResolver
 
     private sealed record DtxCandidate(string OutputPath, string LogicalPath, string[] TextureTokens);
 
+    private record ExactTextureIndex(
+        Dictionary<string, DtxCandidate> UniqueDtxByBaseName,
+        Dictionary<string, DtxCandidate> UniqueModelFolderDtxByNormalizedBaseName);
+
     private sealed record MeshTextureIndex(
         Dictionary<string, DtxCandidate> UniqueDtxByBaseName,
         Dictionary<string, DtxCandidate> UniquePlayerViewDtxByBaseName,
@@ -2108,5 +2139,5 @@ internal static class LithTechModelMeshTextureResolver
         Func<string, bool>? TextureCandidateExists,
         Dictionary<string, LithTechModelDocument?> DecodedModels,
         Dictionary<string, bool> VerifiedMotionBaseMeshes,
-        object MotionBaseVerificationSync);
+        object MotionBaseVerificationSync) : ExactTextureIndex(UniqueDtxByBaseName, UniqueModelFolderDtxByNormalizedBaseName);
 }
