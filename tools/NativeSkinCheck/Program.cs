@@ -261,6 +261,11 @@ static class Program
         var scene = (Model3DGroup)visual.Content;
         var mesh = (MeshGeometry3D)scene.Children.OfType<GeometryModel3D>().Single().Geometry;
         Check("preview exposes rest and clip", clips.Items.Count == 2 && slider.Maximum == 50 && play.IsEnabled);
+        var pausedLabel = play.Content;
+        window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+        Check("loaded preview starts playback", !Equals(play.Content, pausedLabel));
+        play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check("autoplay can be paused", Equals(play.Content, pausedLabel));
         var start = mesh.Positions[0];
         var view = visual.Transform.Value;
         slider.Value = 25;
@@ -273,6 +278,8 @@ static class Program
         Check("play at end restarts clip", slider.Value == 0);
         clips.SelectedIndex = 0;
         Check("rest stops playback and restores vertices", !play.IsEnabled && mesh.Positions[0] != start);
+        clips.SelectedIndex = 1;
+        Check("selecting animation resumes playback", !Equals(play.Content, pausedLabel));
         window.Close();
         var plain = new ModelPreviewWindow("static", Decode(Make().Data));
         Check("static preview hides playback", ((Border)plain.FindName("MotionBar")).Visibility == Visibility.Collapsed);

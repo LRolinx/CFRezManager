@@ -17,7 +17,7 @@ public partial class ModelPreviewWindow
     private IReadOnlyList<LithTechAnimation> _clips = [];
     private LithTechAnimationBinding[] _bindings = [];
     private IReadOnlyList<ExplorerItem>? _files;
-    private bool _closed, _changing;
+    private bool _closed, _changing, _playbackReady;
     internal Func<IReadOnlyList<ExplorerItem>>? MotionFiles { get; init; }
 
     private void InitializePlayback()
@@ -33,17 +33,17 @@ public partial class ModelPreviewWindow
                 Timeline.Value = (Timeline.Value + delta) % Timeline.Maximum;
         };
         SetClips(_document, 0);
-        if (_document.NativeChildModels.Count > 0) Loaded += BindFirstLibrary;
+        Loaded += PlaybackLoaded;
     }
 
-    private async void BindFirstLibrary(object sender, RoutedEventArgs e)
+    private async void PlaybackLoaded(object sender, RoutedEventArgs e)
     {
-        Loaded -= BindFirstLibrary;
-        if (MotionFiles is not { } find || _closed) return;
-        MotionBar.IsEnabled = false;
-        LibraryButton.Content = T("ModelSearching");
+        Loaded -= PlaybackLoaded;
         try
         {
+            if (_closed || _document.NativeChildModels.Count == 0 || MotionFiles is not { } find) return;
+            MotionBar.IsEnabled = false;
+            LibraryButton.Content = T("ModelSearching");
             _files = await Task.Run(find);
             foreach (var file in _files)
             {
@@ -61,6 +61,8 @@ public partial class ModelPreviewWindow
         {
             LibraryButton.Content = T("ModelLibrary");
             MotionBar.IsEnabled = true;
+            _playbackReady = true;
+            StartPlayback();
         }
     }
 
@@ -73,7 +75,9 @@ public partial class ModelPreviewWindow
         _bindings = child == 0 ? [] : _document.NativeAnimationBindings.Where(b => b.ChildIndex == child).ToArray();
         ClipBox.ItemsSource = _clips.Select(c => c.Name).Prepend(T("ModelRest")).ToArray();
         ClipBox.IsEnabled = _clips.Count > 0;
-        ClipBox.SelectedIndex = _clips.Count > 0 ? 1 : 0;
+        int first = 0;
+        while (first < _clips.Count && _clips[first].Times[^1] == 0) first++;
+        ClipBox.SelectedIndex = first < _clips.Count ? first + 1 : Math.Min(1, _clips.Count);
         _changing = false;
         SelectClip();
     }
@@ -91,10 +95,10 @@ public partial class ModelPreviewWindow
         Timeline.Maximum = index < 0 ? 0 : _clips[index].Times[^1];
         _changing = false;
         PlayButton.IsEnabled = Timeline.IsEnabled = Timeline.Maximum > 0;
-        if (!PlayButton.IsEnabled) Pause();
-        if (_timer.IsEnabled) _elapsed.Restart();
+        Pause();
         RenderPose();
         FitPose();
+        StartPlayback();
     }
 
     // Animation roots can be far from the bind pose. Fit once on selection,
@@ -120,7 +124,12 @@ public partial class ModelPreviewWindow
     private void TogglePlayback()
     {
         if (_timer.IsEnabled) { Pause(); return; }
-        if (Timeline.Maximum <= 0) return;
+        StartPlayback();
+    }
+
+    private void StartPlayback()
+    {
+        if (!_playbackReady || _closed || !PlayButton.IsEnabled || Timeline.Maximum <= 0) return;
         if (Timeline.Value >= Timeline.Maximum) Timeline.Value = 0;
         _elapsed.Restart();
         _timer.Start();
@@ -166,6 +175,7 @@ public partial class ModelPreviewWindow
         catch (InvalidDataException ex)
         {
             Pause();
+            PlayButton.IsEnabled = false;
             foreach (var update in _updates) update(null);
             TimeText.Text = T("ModelAnimationUnavailable");
             TimeText.ToolTip = ex.Message;

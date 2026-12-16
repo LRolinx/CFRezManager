@@ -1,6 +1,6 @@
 # Texture copy checks
 
-The [model viewer](../../README.en.md#model-preview-controls) binds the first compatible motion library and updates vertex positions during playback while retaining the existing mesh materials and UVs.
+The [model viewer](../../README.en.md#model-preview-controls) binds the first compatible motion library and starts playback automatically, updating vertex positions while retaining the existing mesh materials and UVs.
 
 The [Blender check](../CharacterArmCheck/README.md) verifies that exported images are packed and missing textures leave geometry importable.
 
