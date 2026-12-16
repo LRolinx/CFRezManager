@@ -110,6 +110,7 @@
         <DataTemplate x:Key="ExplorerIconTemplate">
             <Grid ToolTip="{Binding InfoToolTip}"
                   Loaded="ExplorerItemTemplate_Loaded"
+                  Unloaded="ExplorerItemTemplate_Unloaded"
                   DataContextChanged="ExplorerItemTemplate_DataContextChanged">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="{DynamicResource TileIconRowHeightValue}"/>
@@ -210,6 +211,7 @@
         <DataTemplate x:Key="ExplorerListTemplate">
             <Grid ToolTip="{Binding InfoToolTip}"
                   Loaded="ExplorerItemTemplate_Loaded"
+                  Unloaded="ExplorerItemTemplate_Unloaded"
                   DataContextChanged="ExplorerItemTemplate_DataContextChanged">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="32"/>

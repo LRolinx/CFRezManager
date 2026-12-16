@@ -214,7 +214,9 @@ public sealed class VirtualizingWrapPanel : VirtualizingPanel, IScrollInfo
             bool newlyRealized;
             var child = (UIElement)generator.GenerateNext(out newlyRealized);
 
-            if (!newlyRealized)
+            // Recycled containers can be returned with newlyRealized == false
+            // even though they still need to be attached at their new index.
+            if (!newlyRealized && childIndex < InternalChildren.Count && ReferenceEquals(InternalChildren[childIndex], child))
             {
                 continue;
             }
@@ -245,7 +247,11 @@ public sealed class VirtualizingWrapPanel : VirtualizingPanel, IScrollInfo
                 continue;
             }
 
-            generator.Remove(position, 1);
+            if (generator is IRecyclingItemContainerGenerator recycling &&
+                GetVirtualizationMode(ItemsControl.GetItemsOwner(this)) == VirtualizationMode.Recycling)
+                recycling.Recycle(position, 1);
+            else
+                generator.Remove(position, 1);
             RemoveInternalChildRange(childIndex, 1);
         }
     }

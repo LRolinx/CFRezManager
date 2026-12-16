@@ -33,6 +33,35 @@ public partial class ModelPreviewWindow
                 Timeline.Value = (Timeline.Value + delta) % Timeline.Maximum;
         };
         SetClips(_document, 0);
+        if (_document.NativeChildModels.Count > 0) Loaded += BindFirstLibrary;
+    }
+
+    private async void BindFirstLibrary(object sender, RoutedEventArgs e)
+    {
+        Loaded -= BindFirstLibrary;
+        if (MotionFiles is not { } find || _closed) return;
+        MotionBar.IsEnabled = false;
+        LibraryButton.Content = T("ModelSearching");
+        try
+        {
+            _files = await Task.Run(find);
+            foreach (var file in _files)
+            {
+                if (_closed) return;
+                try
+                {
+                    await BindLibraryAsync(file);
+                    break;
+                }
+                catch (Exception ex) { Debug.WriteLine(ex); }
+            }
+        }
+        catch (Exception ex) { Debug.WriteLine(ex); }
+        finally
+        {
+            LibraryButton.Content = T("ModelLibrary");
+            MotionBar.IsEnabled = true;
+        }
     }
 
     private void SetClips(LithTechModelDocument source, int child)
@@ -40,6 +69,7 @@ public partial class ModelPreviewWindow
         Pause();
         _changing = true;
         _clips = source.NativeAnimations;
+        if (child == 0) LibraryButton.ToolTip = null;
         _bindings = child == 0 ? [] : _document.NativeAnimationBindings.Where(b => b.ChildIndex == child).ToArray();
         ClipBox.ItemsSource = _clips.Select(c => c.Name).Prepend(T("ModelRest")).ToArray();
         ClipBox.IsEnabled = _clips.Count > 0;
@@ -188,22 +218,24 @@ public partial class ModelPreviewWindow
     private async Task LoadLibraryAsync(ExplorerItem file)
     {
         MotionBar.IsEnabled = false;
-        try
-        {
-            var model = await file.LoadModelPreviewAsync();
-            if (_closed) return;
-            int[] matches = _document.NativeChildModels.Select((path, i) => (path, i))
-                .Where(p => ("/" + file.OutputRelativePath.Replace('\\', '/')).EndsWith(
-                    "/" + p.path.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase))
-                .Select(p => p.i + 1).ToArray();
-            if (model is not { NativeAnimations.Count: > 0, NativeSkeleton: not null } || matches.Length != 1 ||
-                !LithTechAnimation.MatchesChild(_document, model, matches[0]))
-                throw new InvalidDataException(T("ModelIncompatible"));
-            SetClips(model, matches[0]);
-            LibraryButton.ToolTip = file.OutputRelativePath;
-        }
+        try { await BindLibraryAsync(file); }
         catch (Exception ex) { ShowLibraryError(ex); }
         finally { MotionBar.IsEnabled = true; }
+    }
+
+    private async Task BindLibraryAsync(ExplorerItem file)
+    {
+        var model = await file.LoadModelPreviewAsync();
+        if (_closed) return;
+        int[] matches = _document.NativeChildModels.Select((path, i) => (path, i))
+            .Where(p => ("/" + file.OutputRelativePath.Replace('\\', '/')).EndsWith(
+                "/" + p.path.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase))
+            .Select(p => p.i + 1).ToArray();
+        if (model is not { NativeAnimations.Count: > 0, NativeSkeleton: not null } || matches.Length != 1 ||
+            !LithTechAnimation.MatchesChild(_document, model, matches[0]))
+            throw new InvalidDataException(T("ModelIncompatible"));
+        SetClips(model, matches[0]);
+        LibraryButton.ToolTip = file.OutputRelativePath;
     }
 
     private void ShowLibraryError(Exception error)

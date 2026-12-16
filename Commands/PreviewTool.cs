@@ -7,6 +7,20 @@ namespace CFRezManager;
 
 internal static class PreviewTool
 {
+    private static IReadOnlyList<ExplorerItem> NearbyMotions(string modelPath, IReadOnlyList<string> declarations)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(modelPath))!;
+        return Directory.EnumerateFiles(directory, "*.ltb")
+            .Where(path => declarations.Any(name => path.EndsWith(
+                "\\" + name.Replace('/', '\\').TrimStart('\\'), StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(path => path, StringComparer.OrdinalIgnoreCase)
+            .Select(path => new ExplorerItem
+            {
+                Kind = ExplorerItemKind.LocalFile, Name = Path.GetFileName(path),
+                SourcePath = path, OutputRelativePath = path
+            }).ToArray();
+    }
+
     private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         "bmp",
@@ -117,7 +131,10 @@ internal static class PreviewTool
                         fileName,
                         modelDocument,
                         FormatModelInfo(modelDocument),
-                        LithTechModelTextureLoader.CreateLocalResolver(filePath));
+                        LithTechModelTextureLoader.CreateLocalResolver(filePath))
+                    {
+                        MotionFiles = () => NearbyMotions(filePath, modelDocument.NativeChildModels)
+                    };
                     window.ShowInTaskbar = true;
                     return true;
                 }

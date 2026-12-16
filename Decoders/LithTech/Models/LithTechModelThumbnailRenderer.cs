@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Threading;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -12,26 +13,28 @@ internal static class LithTechModelThumbnailRenderer
 {
     private const int ThumbnailSize = 192;
 
+    private static readonly Lazy<Dispatcher> Renderer = new(CreateRenderer);
+
+    private static Dispatcher CreateRenderer()
+    {
+        var ready = new TaskCompletionSource<Dispatcher>();
+        var thread = new Thread(() =>
+        {
+            ready.SetResult(Dispatcher.CurrentDispatcher);
+            Dispatcher.Run();
+        }) { IsBackground = true, Name = "LTB thumbnails" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return ready.Task.GetAwaiter().GetResult();
+    }
+
     public static ImageSource? TryRender(LithTechModelDocument document)
     {
-        ImageSource? thumbnail = null;
-        var renderThread = new Thread(() =>
+        try
         {
-            try
-            {
-                thumbnail = RenderOnCurrentThread(document);
-            }
-            catch
-            {
-                thumbnail = null;
-            }
-        });
-
-        renderThread.SetApartmentState(ApartmentState.STA);
-        renderThread.IsBackground = true;
-        renderThread.Start();
-        renderThread.Join();
-        return thumbnail;
+            return Renderer.Value.Invoke(() => RenderOnCurrentThread(document), DispatcherPriority.Background);
+        }
+        catch { return null; }
     }
 
     private static ImageSource RenderOnCurrentThread(LithTechModelDocument document)

@@ -405,6 +405,16 @@ public partial class MainWindow : Window
         LocalizedText.SetLanguage(ToLanguageCode(_language));
         ThemeManager.Apply(_theme);
         InitializeComponent();
+        _modelDelay.Tick += (_, _) =>
+        {
+            _modelDelay.Stop();
+            DispatchModelThumbnails();
+        };
+        Closed += (_, _) =>
+        {
+            _modelDelay.Stop();
+            _pendingModels.Clear();
+        };
         WindowThemeHelper.Apply(this, _theme);
         ViewSizeSlider.Value = ClampViewSize(_settings.ViewSize);
         ApplyViewSize(ViewSizeSlider.Value);
@@ -2555,24 +2565,67 @@ public partial class MainWindow : Window
         return Environment.ProcessPath ?? throw new InvalidOperationException(LocalizedText.T("PreviewToolExecutableMissing"));
     }
 
+    private readonly Dictionary<FrameworkElement, ExplorerItem> _pendingModels = [];
+    private readonly DispatcherTimer _modelDelay = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromMilliseconds(85)
+    };
+    private int _modelLoads;
+
     private void ExplorerItemTemplate_Loaded(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement element)
         {
-            QueueThumbnailLoad(element.DataContext);
+            QueueThumbnailLoad(element);
         }
     }
 
     private void ExplorerItemTemplate_DataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        QueueThumbnailLoad(e.NewValue);
+        if (sender is FrameworkElement element && element.IsLoaded) QueueThumbnailLoad(element);
     }
 
-    private static void QueueThumbnailLoad(object? dataContext)
+    private void ExplorerItemTemplate_Unloaded(object sender, RoutedEventArgs e)
     {
-        if (dataContext is ExplorerItem item && item.IsThumbnailCandidate)
+        if (sender is FrameworkElement element) _pendingModels.Remove(element);
+    }
+
+    private void QueueThumbnailLoad(FrameworkElement element)
+    {
+        _pendingModels.Remove(element);
+        if (element.DataContext is not ExplorerItem item || item.HasThumbnail || !item.IsThumbnailCandidate) return;
+        if (!item.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase))
         {
             _ = item.LoadThumbnailAsync();
+            return;
+        }
+
+        // Retain only the latest item for each recycled tile. Do not queue
+        // every model passed while the user drags the scroll bar.
+        _pendingModels[element] = item;
+        _modelDelay.Stop();
+        _modelDelay.Start();
+    }
+
+    private void DispatchModelThumbnails()
+    {
+        while (!_modelDelay.IsEnabled && _modelLoads < 3 && _pendingModels.Count > 0)
+        {
+            var (element, item) = _pendingModels.First();
+            _pendingModels.Remove(element);
+            if (!element.IsLoaded || !ReferenceEquals(element.DataContext, item) || item.HasThumbnail) continue;
+            _modelLoads++;
+            _ = LoadVisibleModelAsync(item);
+        }
+    }
+
+    private async Task LoadVisibleModelAsync(ExplorerItem item)
+    {
+        try { await item.LoadThumbnailAsync(); }
+        finally
+        {
+            _modelLoads--;
+            DispatchModelThumbnails();
         }
     }
 
