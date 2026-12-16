@@ -199,6 +199,8 @@ internal static partial class LithTechModelTextureConfigIndex
                     return NpcFamily("ModelTextures/" + model["Models/".Length..], indices, names, index.ResourcePaths.Contains);
                 }
                 var family = Family(path, slots, document);
+                if (family.Count == 0 && path.Contains("/MatineeData/", StringComparison.OrdinalIgnoreCase))
+                    family = MatineeFamily(index, MotionParent(path) ?? path, document, sceneFamilies.Value);
                 if (family.Count == 0 && MotionParent(path) is { } parent)
                 {
                     family = Family(parent, slots, document);
@@ -755,6 +757,47 @@ internal static partial class LithTechModelTextureConfigIndex
         var choices = contexts.Values.Select(set => set.Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
             .ToDictionary(kv => kv.Key, kv => kv.Value!));
         return DistinctSkins(choices, Path.GetFileName(path));
+    }
+
+    private static Dictionary<int, string> MatineeFamily(TextureConfigIndex index, string path,
+        LithTechModelDocument document, Func<string, int[], Dictionary<int, string>> family)
+    {
+        const string prefix = "Models/Character/";
+        if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return [];
+        var parts = path[prefix.Length..].Split('/');
+        if (parts.Length != 3 || !parts[1].Equals("MatineeData", StringComparison.OrdinalIgnoreCase)) return [];
+        // The opening files abbreviate actor names. The alias only selects a
+        // candidate. All required slots must agree across every physical copy.
+        (string actor, int[] slots) = (parts[0].ToUpperInvariant(), parts[2].ToUpperInvariant()) switch
+        {
+            ("AI_BOSS_ARENA", "OPENING_IA") => ("AI_InvisibleAssassin", new[] { 0 }),
+            ("AI_BOSS_ARENA", "OPENING_MP") => ("AI_MechanicalPhoenix", new[] { 0 }),
+            ("AI_BOSS_ARENA", "OPENING_MD") => ("AI_MechanicalDevice", new[] { 0 }),
+            // The standard and small variants share slot 0 but differ in slot 1.
+            ("AI_BOSS_ARENA", "OPENING_PS1" or "OPENING_PS2" or "OPENING_PS3") =>
+                ("AI_PoisonScorpion_Small", new[] { 0, 1 }),
+            ("AI2_DEFENCEMODE", "AI2HARDMODE_CUTSCENE_CHA") => ("AI_Disaster", new[] { 0, 1 }),
+            ("AI3_HELLTOWER", "AI_BOSS_GLACIABEAST_CHAR") => ("AI_Boss_GlaciaBeast", new[] { 0, 1 }),
+            _ => ("", Array.Empty<int>())
+        };
+        if (slots.Length == 0) return [];
+        string model = prefix + parts[0] + "/" + actor;
+        var copies = PreviewModelItems(index, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { model })
+            .Where(item => item.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (copies.Length == 0) return [];
+        var decoded = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
+        foreach (int slot in slots)
+            if (GetPlayerViewArmTextureUvSignature(document, slot) is not { } expected ||
+                !copies.All(copy => TryDecodeSlotInheritanceModel(copy, GetModelResourcePath(copy), decoded)
+                    is { } source && GetPlayerViewArmTextureUvSignature(source, slot) == expected)) return [];
+        if (actor == "AI_Boss_GlaciaBeast")
+        {
+            string stem = $"ModelTextures/Character/{parts[0]}/MatineeData/{actor}";
+            return index.ResourcePaths.Contains(stem + ".dtx") && index.ResourcePaths.Contains(stem + "01.dtx")
+                ? new() { [0] = stem + ".dtx", [1] = stem + "01.dtx" } : [];
+        }
+        var result = family(model, actor == "AI_MechanicalDevice" ? [0, 1] : slots);
+        return result.Where(pair => slots.Contains(pair.Key)).ToDictionary();
     }
 
     private static Dictionary<string, int>? SplitMotionSlots(LithTechModelDocument motion, LithTechModelDocument?[] copies)
