@@ -143,6 +143,17 @@ internal static class Program
         Results.Add("Named limb mesh and shared counter slot\tisolated\tisolated\tpassed");
         var view = config.GetMethod("ViewTextureCandidate", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, Func<string, bool>, string?>>();
+        var baseModel = config.GetMethod("PreviewBasePath", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, string?>>();
+        const string variant = "Models/PLAYERVIEW/PV-Test";
+        if (baseModel(variant + "_ChangeMode_Winter_WOMAN_GR") != variant + "_Winter_WOMAN_GR" ||
+            baseModel(variant + "_CHG") != variant ||
+            baseModel(variant + "_ScopeBlue_BL") != null ||
+            baseModel(variant + "_Scope_ChangeMode_BL") != null ||
+            baseModel(variant + "_Scope/Other_BL") != null ||
+            baseModel("Models/Scene/PV-Test_ChangeMode") != null)
+            throw new Exception("Unexpected variant model candidate");
+        Results.Add("View mode candidate\tkeep skin and faction\tkeep skin and faction\tpassed");
         const string target = "Models/PLAYERVIEW/PV-Test_WOMAN_GR";
         const string shared = "ModelTextures/PLAYERVIEW/PV-Test.dtx";
         if (view(target, _ => true) != "ModelTextures/PLAYERVIEW/PV-Test_WOMAN_GR.dtx" ||

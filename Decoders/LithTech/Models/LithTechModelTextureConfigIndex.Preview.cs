@@ -950,16 +950,27 @@ internal static partial class LithTechModelTextureConfigIndex
         if (!path.StartsWith("Models/PLAYERVIEW/PV-", StringComparison.OrdinalIgnoreCase)) return null;
         int nano = path.LastIndexOf("_nano_", StringComparison.OrdinalIgnoreCase);
         if (nano >= 0) return path.Remove(nano, 5);
-        int suffix = path.LastIndexOf("_chg", StringComparison.OrdinalIgnoreCase);
-        return suffix >= 0 && (suffix + 4 == path.Length || path[suffix + 4] == '_')
-            ? path.Remove(suffix, 4) : null;
+        // Keep skin, faction and character suffixes intact. The mode tag only
+        // selects a candidate for the per-slot UV check.
+        if (path.LastIndexOf('/') != "Models/PLAYERVIEW".Length) return null;
+        string? parent = null;
+        foreach (string tag in ViewModeTags)
+        {
+            int pos = path.LastIndexOf(tag, StringComparison.OrdinalIgnoreCase);
+            if (pos < 0 || pos + tag.Length < path.Length && path[pos + tag.Length] != '_') continue;
+            if (parent != null) return null;
+            parent = path.Remove(pos, tag.Length);
+        }
+        return parent;
     }
+
+    private static readonly string[] ViewModeTags = ["_chg", "_ChangeMode", "_Carbine", "_ExtendMag", "_Scope", "_Silencer"];
 
     private static void AddMatchingBaseSlots(TextureConfigIndex index, ModelTextureSlotDictionary dictionary,
         string path, LithTechModelDocument document, int[] missing, PreviewSkin[] skins, Dictionary<int, string> common)
     {
         if (PreviewBasePath(path) is not { } parent) return;
-        var unresolved = missing.Except(skins.SelectMany(s => s.Paths.Keys))
+        var unresolved = missing.Except(common.Keys).Except(skins.SelectMany(s => s.Paths.Keys))
             .Where(slot => !dictionary.ByModelPath.TryGetValue(path, out var direct) || !direct.ContainsKey(slot))
             .ToArray();
         if (unresolved.Length == 0) return;
