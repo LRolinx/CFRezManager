@@ -1,6 +1,6 @@
 # Character context checks
 
-Run the optional Blender check against a generated fixture folder containing `row-0-GR.obj` and `missing.obj`. It tests both entry points, preservation of existing objects, UVs, packed images and missing resources.
+Run the optional Blender check against a generated fixture folder containing `row-0-GR.obj` and `missing.obj`. It tests both entry points, preservation of existing objects, UVs, packed images and missing resources. For native animation tests see [NativeSkinCheck](../NativeSkinCheck/README.md).
 
 ```powershell
 blender --background --factory-startup --python-exit-code 1 --python tools/CharacterArmCheck/blender_check.py -- "<fixture directory>"

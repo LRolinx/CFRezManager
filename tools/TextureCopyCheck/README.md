@@ -5,7 +5,7 @@ The [Blender check](../CharacterArmCheck/README.md) verifies that exported image
 
 [RF017 texture conflicts across 36 paths and eight archive combinations](../../docs/asset-mapping-register.md#rf017-texture-conflicts)
 
-OBJ export reports missing mesh textures once per batch. The [character checks](../CharacterArmCheck/README.md) cover warnings for missing and complete resources.
+OBJ export reports missing mesh textures once per batch. The Blender bridge retains the OBJ materials when rebuilding skinned geometry. The [character checks](../CharacterArmCheck/README.md) cover warnings for missing and complete resources.
 
 The 50 default checks include a DAT lookup test. An unrelated query leaves the file unread, an empty duplicate yields to the first usable copy, and aliases reuse its result.
 

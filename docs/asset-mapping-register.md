@@ -256,7 +256,7 @@ Direct bindings follow the triangles actually drawn by each bone set. A set's in
 
 Matrix-palette handling has [synthetic checks](evidence/native-skin-20261105-guards.tsv), but no real sample in this snapshot. Its minimum is a range bound rather than an offset added to the raw byte index. Remapped global node indices may exceed 255; palette byte 255 is distinct from the direct bone-set terminator. The 63 checks also cover overlapping draws, malformed weights/ranges, multiple streams, serialized skeleton indices and geometry preservation.
 
-The [skin check tool](../tools/NativeSkinCheck/README.md) captures data through the node hierarchy; complete-file validation remains the separate structure audit. Ordinary preview and OBJ decoding retain their existing geometry path without allocating skin arrays. Per-mesh skin errors remain explicit while static geometry stays available. Physical motion-version selection, rendered animation and animated export remain unverified; OBJ still exports geometry and textures.
+The [skin check tool](../tools/NativeSkinCheck/README.md) captures data through the node hierarchy; complete-file validation remains the separate structure audit. Ordinary preview and OBJ decoding retain their existing geometry path without allocating skin arrays. Per-mesh skin errors remain explicit while static geometry stays available. Plain OBJ still exports geometry and textures. See the Blender skeletal animation checks below for the separate bridge.
 
 ### Native pose samples
 
@@ -376,3 +376,21 @@ A Release run of `--export-obj --root "<game directory>" --model Arm_WildWest_SP
 The run took 1,127 seconds. The highest observed private memory reading was 11,375,951,872 bytes at 15-second sampling intervals. Heap diagnostics were collected during the run. This is a single-model smoke test, not a batch throughput measurement. Earlier comparison runs were stopped under memory pressure, so no end-to-end speedup is claimed.
 
 A separate DAT resolver test used 16 plain and 16 LZMA files, each with 1 MiB of padding and two texture references. Across four runs, building the resolver and missing an unrelated name took 374-379 ms before and 4-5 ms after deferred loading. The first matching compressed map took another 19-21 ms with deferred loading. The ordered results agreed.
+
+### Blender skeletal animation
+
+[RezView's Unity loader](https://github.com/DearIcer/RezView/blob/7e5aa0727efe3621c14c6ebc3ec95adf1b19f2be/Assets/Scripts/RuntimeAnimPackageLoader.cs) reads CFRA animation packages. Its [companion parser](https://github.com/DearIcer/CFRezManager/blob/97426514db4bb10f27dda63b248f86db91c1affc/Decoders/LithTech/Models/LtbModelParser.cs) handles LTB input. This bridge reads native v25 LTB in .NET and sends a JSON Lines sidecar to Blender. No Unity installation is needed.
+
+The reader checks the hierarchy, blend masks, child paths, timestamps, channel lengths, sockets and self bindings. Compression modes 0–3 support float and signed 16-bit samples. Quantized positions are divided by 16 and quaternions by 32767. A missing or constant channel is expanded when sampled. Native bind and animation transforms stay in model coordinates. The armature object applies the OBJ centering, scale and Y-up conversion once. Per-corner binding changes split shared vertices. Bone indices remain integers. Events retain millisecond times in the action properties and appear as rounded pose markers.
+
+37 player-view files contained 85 clips and 2,318 keys, including 70 non-empty events. The live decoder matched the audited channel values and [241 sampled poses](evidence/native-pose-20261105-poses.tsv). Blender 5.3 Beta background checks sampled first, middle and last keys of each tested action. Errors are maximum Euclidean vertex distances in native model units.
+
+| Source | Bones | Actions imported | Actions sampled | Maximum error |
+|---|---:|---:|---:|---:|
+| Arm_WildWest_SP | 46 | 1 | 1 | 0.000196 |
+| PV-HuluXiongdi (rez4) | 96 | 18 | 18 | 0.000145 |
+| FireAim_Marker_BODY_BL (rez4) with M-MOTION_BLUE (rez) | 29 | 1,499 | 3 | 0.000085 |
+
+The FireAim pair tests explicit selection. It does not establish the runtime archive priority. The [motion inventory](evidence/fireaim-marker-20261105-animations.tsv) contains four different M-motion_blue copies. A selected child must be a unique leaf matching the declared path suffix and every bone name, index and parent. If the parent records child bindings, their ordered clip names must also match. Unlinked libraries remain separate. CFT-only associations, nested child chains and automatic retargeting are not inferred.
+
+The importer keeps the original event text and uses sign-continuous linear quaternion channels. Interpolation between keys, game blending and rendering can differ. Vertex animation tracks and malformed sections leave the available skeleton and geometry without skeletal actions. Blender vertex group weights are limited to [0, 1]. Invalid skin bindings leave the affected mesh static. The checks cover the stated samples, not all game resources.

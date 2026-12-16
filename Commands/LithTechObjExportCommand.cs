@@ -12,7 +12,7 @@ internal static class LithTechObjExportCommand
 
     private readonly record struct ModelObjExportJob(ExplorerItem Item, string RelativePath);
 
-    private sealed record Options(string SourceRoot, IReadOnlyList<string> ModelQueries, string OutputPath, string? TextureContext)
+    private sealed record Options(string SourceRoot, IReadOnlyList<string> ModelQueries, string OutputPath, string? TextureContext, bool BlenderData)
     {
         public string ModelQueryDescription => string.Join(" | ", ModelQueries);
     }
@@ -107,6 +107,7 @@ internal static class LithTechObjExportCommand
                 continue;
             }
 
+            if (arg.Equals("--blender-data", StringComparison.OrdinalIgnoreCase)) continue;
             if (modelQueries.Count == 0)
             {
                 modelQueries.Add(arg);
@@ -147,7 +148,8 @@ internal static class LithTechObjExportCommand
         }
 
         string? textureContext = textureContexts.Count == 0 ? null : string.Join(';', textureContexts);
-        return new Options(Path.GetFullPath(sourceRoot), modelQueries.ToArray(), Path.GetFullPath(outputPath), textureContext);
+        return new Options(Path.GetFullPath(sourceRoot), modelQueries.ToArray(), Path.GetFullPath(outputPath), textureContext,
+            args.Contains("--blender-data", StringComparer.OrdinalIgnoreCase));
     }
 
     private static bool TryReadOptionValue(string[] args, ref int index, string optionName, out string? value)
@@ -267,7 +269,7 @@ internal static class LithTechObjExportCommand
 
         foreach (ModelObjExportJob job in BuildModelObjExportJobs(matches))
         {
-            if (TryLoadModelDocument(job.Item, out LithTechModelDocument? document, out string? decodeError) &&
+            if (TryLoadModelDocument(job.Item, out LithTechModelDocument? document, out string? decodeError, options.BlenderData) &&
                 document is not null)
             {
                 document = ApplyLtcShapeTextureBindings(job.Item, document, ltcItemsByPath);
@@ -313,7 +315,9 @@ internal static class LithTechObjExportCommand
             throw new InvalidOperationException("Matched files were found, but no model could be decoded for OBJ export.");
         }
 
-        LithTechObjExportResult result = LithTechObjExporter.Export(options.OutputPath, sources);
+        LithTechObjExportResult result = options.BlenderData
+            ? LithTechObjExporter.ExportForBlender(options.OutputPath, sources)
+            : LithTechObjExporter.Export(options.OutputPath, sources);
         if (result.MissingTextureCount > 0)
         {
             Console.Error.WriteLine($"Warning: OBJ exported with missing textures on {result.MissingTextureCount} mesh(es). " +
@@ -890,7 +894,7 @@ internal static class LithTechObjExportCommand
             (globalTextureResolver.HasMatchingResource(texturePath) ? null : primaryResolver(texturePath));
     }
 
-    private static bool TryLoadModelDocument(ExplorerItem item, out LithTechModelDocument? document, out string? errorMessage)
+    private static bool TryLoadModelDocument(ExplorerItem item, out LithTechModelDocument? document, out string? errorMessage, bool blenderData)
     {
         document = null;
         errorMessage = null;
@@ -902,6 +906,9 @@ internal static class LithTechObjExportCommand
                 ? MaxObjWorldDatBytes
                 : MaxObjModelBytes;
             byte[] data = ReadExplorerFileBytes(item, maxBytes);
+            if (blenderData && item.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase) &&
+                LithTechModelDecoder.TryDecodeWithSkinning(data, item.Name, out document, out errorMessage))
+                return true;
             if (LithTechWorldDatDecoder.IsCandidate(extension))
             {
                 return LithTechWorldDatDecoder.TryDecode(data, item.Name, out document, out errorMessage);

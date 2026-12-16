@@ -1131,7 +1131,7 @@ public partial class MainWindow : Window
                 motionParentSlotTextureSlotResolver,
                 previewCharacterRoleTextureSlotResolver,
                 meshTextureResolver,
-                progress));
+                progress, onExported is not null));
             SetStatus(
                 "ExportedModelObjResult",
                 result.ExportResult.SourceCount,
@@ -1178,7 +1178,7 @@ public partial class MainWindow : Window
         Func<string, int, IReadOnlyList<string>>? motionParentSlotTextureSlotResolver,
         Func<string, int, IReadOnlyList<string>>? previewCharacterRoleTextureSlotResolver,
         Func<string, string, int, string, IReadOnlyList<string>>? meshTextureResolver,
-        IProgress<ModelObjExportProgress> progress)
+        IProgress<ModelObjExportProgress> progress, bool forBlender)
     {
         var sources = new List<LithTechObjExportSource>();
         int skippedCount = 0;
@@ -1186,7 +1186,7 @@ public partial class MainWindow : Window
         {
             ModelObjExportJob job = jobs[index];
             progress.Report(new ModelObjExportProgress(index + 1, jobs.Count, job.Item.Name));
-            if (TryLoadModelDocument(job.Item, out LithTechModelDocument? document, out _) &&
+            if (TryLoadModelDocument(job.Item, out LithTechModelDocument? document, out _, forBlender) &&
                 document is not null)
             {
                 sources.Add(new LithTechObjExportSource(
@@ -1217,7 +1217,9 @@ public partial class MainWindow : Window
         }
 
         Dispatcher.Invoke(() => SetStatus("WritingModelObjExport"));
-        LithTechObjExportResult result = LithTechObjExporter.Export(outputPath, sources);
+        LithTechObjExportResult result = forBlender
+            ? LithTechObjExporter.ExportForBlender(outputPath, sources)
+            : LithTechObjExporter.Export(outputPath, sources);
         string mappingReportPath = result.MissingTextureCount == 0
             ? string.Empty
             : LithTechTextureMappingScanner.WriteReport(result.ObjPath, exportRoot, sources);
@@ -1248,7 +1250,7 @@ public partial class MainWindow : Window
         return LithTechObjExportCommand.CreateObjTextureResolver(item, globalTextureResolver);
     }
 
-    private static bool TryLoadModelDocument(ExplorerItem item, out LithTechModelDocument? document, out string? errorMessage)
+    private static bool TryLoadModelDocument(ExplorerItem item, out LithTechModelDocument? document, out string? errorMessage, bool forBlender)
     {
         document = null;
         errorMessage = null;
@@ -1260,6 +1262,10 @@ public partial class MainWindow : Window
                 ? MaxObjWorldDatBytes
                 : MaxObjModelBytes;
             byte[] data = ReadExplorerFileBytes(item, maxBytes);
+
+            if (forBlender && extension.Equals("ltb", StringComparison.OrdinalIgnoreCase) &&
+                LithTechModelDecoder.TryDecodeWithSkinning(data, item.Name, out document, out errorMessage))
+                return true;
 
             if (LithTechWorldDatDecoder.IsCandidate(extension) &&
                 LithTechWorldDatDecoder.TryDecode(data, item.Name, out LithTechModelDocument? worldDocument, out errorMessage) &&

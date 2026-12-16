@@ -18,6 +18,10 @@ public sealed record LithTechModelDocument(
     public int TriangleCount => Meshes.Sum(mesh => mesh.TriangleIndices.Count / 3);
 
     public IReadOnlyList<LithTechSkeletonNode>? NativeSkeleton { get; init; }
+    public IReadOnlyList<LithTechAnimation> NativeAnimations { get; init; } = [];
+    public IReadOnlyList<string> NativeChildModels { get; init; } = [];
+    public IReadOnlyList<LithTechAnimationBinding> NativeAnimationBindings { get; init; } = [];
+    public string? NativeAnimationError { get; init; }
 }
 
 internal sealed record LithTechShapeTextureBinding(

@@ -138,6 +138,15 @@ internal static class LithTechObjExporter
     ];
 
     public static LithTechObjExportResult Export(string objPath, IReadOnlyList<LithTechObjExportSource> sources)
+        => ExportCore(objPath, sources, null);
+
+    internal static LithTechObjExportResult ExportForBlender(string objPath, IReadOnlyList<LithTechObjExportSource> sources)
+    {
+        var rig = new BlenderRigWriter(sources);
+        return ExportCore(objPath, rig.Sources, rig);
+    }
+
+    private static LithTechObjExportResult ExportCore(string objPath, IReadOnlyList<LithTechObjExportSource> sources, BlenderRigWriter? rig)
     {
         if (sources.Count == 0)
         {
@@ -174,6 +183,7 @@ internal static class LithTechObjExporter
         var textureSlotReports = new List<ObjTextureSlotReport>();
         var invalidGeometryMeshes = new List<ObjInvalidMeshReport>();
         ExportTransform transform = CalculateExportTransform(sources);
+        var rigMeshes = new Dictionary<LithTechMesh, string>(ReferenceEqualityComparer.Instance);
 
         using var objWriter = new StreamWriter(fullObjPath, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         objWriter.WriteLine("# Exported by CF Rez Manager");
@@ -240,6 +250,12 @@ internal static class LithTechObjExporter
                 }
 
                 string groupName = MakeObjIdentifier($"{source.Name}_{mesh.Name}");
+                if (rig is not null && source.Document.NativeSkeleton is { Count: > 0 })
+                {
+                    string id = $"CFR{meshCount:D8}_";
+                    rigMeshes.Add(mesh, id);
+                    groupName = id + groupName;
+                }
                 objWriter.WriteLine();
                 // Keep each source mesh as its own Blender object. A shared OBJ
                 // object makes unrelated body/head UV islands appear together
@@ -305,6 +321,8 @@ internal static class LithTechObjExporter
         }
 
         WriteMaterialLibrary(mtlPath, materials);
+        rig?.Write(fullObjPath, rigMeshes, transform.CenterX, transform.CenterY,
+            transform.CenterZ, transform.Scale, meshCount);
         int missingTextureCount = textureReports.Count(report => string.IsNullOrWhiteSpace(report.ExportedRelativePath));
         string textureReportPath = Path.Combine(outputDirectory, $"{baseName}_texture_report.txt");
         string textureSlotReportPath = Path.Combine(outputDirectory, $"{baseName}_texture_slots.tsv");

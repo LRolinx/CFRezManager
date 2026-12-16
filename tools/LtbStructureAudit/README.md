@@ -1,6 +1,6 @@
 # LTB structure audit
 
-The [Blender import](../../README.en.md#import-into-blender) transfers static meshes. Bone names and animation records remain available through this audit.
+The [Blender import](../../README.en.md#import-into-blender) uses the same channel encodings as this audit. Node blend masks in weight-sets.tsv are separate from vertex weights. The Blender bridge only links explicitly selected child libraries.
 
 
 [RF017 texture conflicts across 36 paths and eight archive combinations](../../docs/asset-mapping-register.md#rf017-texture-conflicts)

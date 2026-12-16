@@ -169,8 +169,9 @@ internal static class LithTechNativeLtbDecoder
                     errorMessage = "Native skeleton-only hierarchy is incomplete or inconsistent.";
                     return false;
                 }
-                document = new LithTechModelDocument(fallbackName, [], storageDescription, sourceByteCount, decodedByteCount)
-                    { NativeSkeleton = skeletonOnly.OrderBy(n => n.Index).ToArray() };
+                document = LithTechAnimationReader.Attach(
+                    new LithTechModelDocument(fallbackName, [], storageDescription, sourceByteCount, decodedByteCount),
+                    data[position..], allocations, skeletonOnly);
                 return true;
             }
             if (!TryDecodeGeometrylessModel(data, ref position, allocations, allocatedNodeCount, out errorMessage))
@@ -317,7 +318,7 @@ internal static class LithTechNativeLtbDecoder
             return false;
         }
 
-        IReadOnlyList<LithTechSkeletonNode>? skeleton = null;
+        var model = new LithTechModelDocument(fallbackName, meshes, storageDescription, sourceByteCount, decodedByteCount);
         if (captureSkinning)
         {
             var parsed = new List<LithTechSkeletonNode>();
@@ -327,9 +328,9 @@ internal static class LithTechNativeLtbDecoder
                 errorMessage = "Native skin skeleton is incomplete or inconsistent with its allocation count.";
                 return false;
             }
-            skeleton = parsed.OrderBy(n => n.Index).ToArray();
+            model = LithTechAnimationReader.Attach(model, data[position..], allocations, parsed);
         }
-        document = new LithTechModelDocument(fallbackName, meshes, storageDescription, sourceByteCount, decodedByteCount) { NativeSkeleton = skeleton };
+        document = model;
         return true;
     }
 

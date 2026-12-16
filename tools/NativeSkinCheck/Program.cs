@@ -36,6 +36,20 @@ static class Program
     }
     static void RunChecks()
     {
+        for (int mode = 0; mode < 4; mode++)
+        {
+            var bytes = MakeAnimation(mode);
+            var model = Decode(bytes);
+            Check($"mode {mode} skeletal tracks", model.NativeAnimationError is null &&
+                model.NativeAnimations.Count == 1 && model.NativeAnimations[0].Times.SequenceEqual(new uint[] { 0, 50 }));
+            var clip = model.NativeAnimations[0];
+            var key = clip.Sample(1)[1];
+            Check($"mode {mode} translation, rotation and event", key.Position == new Vector3(1, -2, 3) &&
+                key.Rotation == Quaternion.Identity && clip.Events[1] == "step" && clip.Translation == new Vector3(4, 5, 6));
+            var truncated = Decode(bytes[..^2]);
+            Check($"mode {mode} invalid binding retains skin", truncated.NativeAnimations.Count == 0 &&
+                truncated.NativeAnimationError is not null && truncated.Meshes[0].NativeSkinning!.IsDecoded);
+        }
         void Case(string name, Fixture fixture, Action<LithTechModelDocument> inspect)
         {
             var doc = Decode(fixture.Data); Check(name + " preserves geometry and slots", Geometry(doc.Meshes[0]) == Geometry(Decode(fixture.Data, false).Meshes[0]));
@@ -230,6 +244,31 @@ static class Program
         w.Write(0u); w.Write(1u); w.Write(0u); w.Write(0u); w.Write(0u);
         return new(output.ToArray(), nodes, firstWeight, secondWeight, boneOffset, endOffset, vertexOffset, paletteIndex, remapOffset, effector, secondNode, thirdNode, pieceCountOffset, skeletonStart);
     }
+    static byte[] MakeAnimation(int mode)
+    {
+        var data = Make().Data;
+        BitConverter.GetBytes(1u).CopyTo(data, 28); // allocation[1]
+        using var buffer = new MemoryStream();
+        using var w = new BinaryWriter(buffer);
+        void Text(string value) { w.Write((ushort)value.Length); w.Write(Encoding.ASCII.GetBytes(value)); }
+        w.Write(data, 0, data.Length - 12);
+        w.Write(1u); w.Write(new byte[12]); Text("walk"); w.Write(mode); w.Write(100u); w.Write(2u);
+        w.Write(0u); Text(""); w.Write(50u); Text("step");
+        for (int node = 0; node < 3; node++)
+        {
+            if (mode == 0) w.Write((byte)0); else w.Write(2u);
+            foreach (int n in new[] { 0, 0, 0, 1, -2, 3 })
+                if (mode == 2) w.Write((short)(n * 16)); else w.Write((float)n);
+            if (mode != 0) w.Write(1u);
+            for (int k = 0; k < (mode == 0 ? 2 : 1); k++)
+                if (mode >= 2) { w.Write(new byte[6]); w.Write(short.MaxValue); }
+                else { w.Write(new byte[12]); w.Write(1f); }
+        }
+        w.Write(0u); w.Write(1u); Text("walk"); w.Write(new byte[12]);
+        w.Write(4f); w.Write(5f); w.Write(6f);
+        return buffer.ToArray();
+    }
+
     static string Geometry(LithTechMesh mesh)
     {
         using var data = new MemoryStream(); using var w = new BinaryWriter(data);

@@ -1,13 +1,13 @@
 # Native LTB skin checks
 
-The [Blender import](../../README.en.md#import-into-blender) uses static OBJ geometry. The skin weights verified here remain in the source model.
+The [Blender import](../../README.en.md#import-into-blender) uses the native skeleton and weights alongside the OBJ material data. The optional pose audit compares live samples with every channel key in the report.
 
 
 [RF017 texture conflicts across 36 paths and eight archive combinations](../../docs/asset-mapping-register.md#rf017-texture-conflicts)
 
 Missing mesh textures trigger an OBJ warning. Native skin checks still use the exported geometry and slot reports.
 
-The 90 native skin checks also run with the bounded model cache. Parent and child slot summaries stay separate for each physical copy.
+The native skin checks also run with the bounded model cache. Parent and child slot summaries stay separate for each physical copy.
 
 Run on Windows with the .NET 8 SDK:
 
@@ -15,7 +15,7 @@ Run on Windows with the .NET 8 SDK:
 dotnet run --project tools/NativeSkinCheck -c Release
 ```
 
-The tool runs 90 checks without game files and writes `artifacts/native-skin-check/checks.tsv`. The original 63 cover direct draws, rigid effectors, global/remapped matrix palettes, slot 255 and node indices above 255, overlapping vertex ranges, per-corner overrides, unused vertices, multiple streams, raw/implicit weights and invalid ranges or skeletons. Another 27 cover native pose transforms and CPU skinning. Ordinary geometry, UV sets, texture slots and render-style indices must remain unchanged. The shared texture mapper scopes CFT/LTC work to a requested model and reuses agreed slot layouts per physical group. The release workflow runs these checks before packaging.
+The tool runs 102 checks without game files and writes `artifacts/native-skin-check/checks.tsv`. The original 63 cover direct draws, rigid effectors, global/remapped matrix palettes, slot 255 and node indices above 255, overlapping vertex ranges, per-corner overrides, unused vertices, multiple streams, raw/implicit weights and invalid ranges or skeletons. Another 27 cover native pose transforms and CPU skinning. Twelve check compression modes 0–3, key events, binding translation and truncated data. Ordinary geometry, UV sets, texture slots and render-style indices must remain unchanged. The shared texture mapper scopes CFT/LTC work to a requested model and reuses agreed slot layouts per physical group. The release workflow runs these checks before packaging.
 
 ## Inspect a resource snapshot
 
@@ -74,7 +74,7 @@ A resource audit clears prior pose tables and binary data before inspection. Wit
 
 `LithTechPoseEvaluator.Evaluate` accepts indexed endpoint samples, an interpolation fraction and the selected self binding's root translation. Returned matrices use System.Numerics row vectors, transposed from the serialized LTB convention. It composes local with parent transforms and applies the loader's rigid bind inverse before the animated global transform. Rotation-only nodes use the parent-relative bind offset. Quaternion interpolation follows the shortest arc; matrix conversion accounts for quaternion magnitude. `SkinVertex` applies finite weights without normalization and rejects unbound vertices. Callers must use `GetCornerSkin` for shared vertices with alternate draw palettes.
 
-The [independent pose check](../../docs/evidence/native-pose-20261105-validation.tsv) covers 241 samples, 19,340 node poses and 1,100,023 vertex positions from 21 animated files. Sixteen other files have no embedded animation. The separate column-vector calculation differs by at most 0.000017543 in matrix components and 0.000008037 in vertex components. Rotation-only nodes are covered synthetically because this snapshot has no such flags. These samples do not validate continuous playback, blending, node controllers, external-child retargeting or export coordinate conversion. GUI animation playback and animated export are not integrated.
+The [independent pose check](../../docs/evidence/native-pose-20261105-validation.tsv) covers 241 samples, 19,340 node poses and 1,100,023 vertex positions from 21 animated files. Sixteen other files have no embedded animation. The separate column-vector calculation differs by at most 0.000017543 in matrix components and 0.000008037 in vertex components. Rotation-only nodes are covered synthetically because this snapshot has no such flags. These samples do not validate continuous playback, blending, node controllers, external-child retargeting or export coordinate conversion. See [Blender validation](../../docs/asset-mapping-register.md#blender-skeletal-animation) for rendered mesh checks.
 
 The separate [947-file body structure inventory](../../docs/evidence/character-bodies-20261105-structure-models.tsv) records skeletons, sockets and external motion declarations. It has no embedded animations and has not undergone this tool's vertex-skin/pose comparison. The [character context checks](../CharacterArmCheck/README.md) validate body texture selection and static OBJ/PNG output separately.
 
@@ -103,3 +103,14 @@ The 12 focused female GR arm texture exports also point to `Arm_WOMAN_GR`. Their
 The [CharacterType logical arm bindings](../../docs/evidence/character-arms-20261114-logical-bindings.tsv) retain skeleton and animation summaries beside 80 model-slot links. These records do not validate vertex skinning or playback, and the physical DTX copies remain conflicted.
 
 The register also records nine KingsMission target contexts on the AI racing Silver model's verified texture slot 0 and 47 duplicate KingsMission texture columns mapped to their row's confirmed slot. Seven additional CharacterItem and AICharacter mappings reuse slot 0 where numbered texture fields equal their base fields. The target model's five nodes, zero embedded clips and zero sockets remain separate from the external playback check; see the [target evidence](../../docs/evidence/kingsmission-post-end-20261114.tsv), [KingsMission column evidence](../../docs/evidence/kingsmission-duplicate-texture-columns-20261114.tsv) and [additional CFT evidence](../../docs/evidence/cft-duplicate-texture-fields-20261114.tsv). For AICharacter rows 101, 422, 428 and 482, the register now records the matching six-node body/child hierarchy, body sockets and child animation names without claiming vertex skin or playback validation; the DTX slot remains unresolved until the active archive copy is known.
+
+## Check a Blender transfer
+
+Use one native model per output. For the external motion case add a second `--model` selecting one matching library.
+
+```powershell
+dotnet run --project CFRezManager.csproj -c Release -- --export-obj --blender-data --root "<snapshot>" --model Arm_WildWest_SP --output "D:\.Temp\arm.obj"
+blender --background --factory-startup --python-exit-code 1 --python tools/NativeSkinCheck/blender_pose_check.py -- "D:\.Temp\arm.obj"
+```
+
+The background check compares evaluated Blender vertices with a separate calculation from the local key transforms, rest matrices and vertex weights. It uses first, middle and last keys. For more than 100 actions it samples the first, middle and last actions in file order. Use a clean fixture with unique mesh and action names.

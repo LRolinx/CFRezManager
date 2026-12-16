@@ -67,6 +67,8 @@ static class NativePoseAudit
             if (skeleton.Count != nodeReport.Count || skeleton.Where((n, i) => n.Index != Number(nodeReport[i], "node_index") || n.ParentIndex != Number(nodeReport[i], "parent_index") || n.Name != nodeReport[i]["name"] || n.Flags != Number(nodeReport[i], "flags") || Hex(n.GlobalBindMatrix.ToArray()) != nodeReport[i]["global_bind_matrix_f32_hex"]).Any())
                 throw new InvalidDataException("Skin and animation skeleton records differ.");
             var anims = animations.GetValueOrDefault(source, []); int samples = 0;
+            if (document.NativeAnimationError is not null || document.NativeAnimations.Count != anims.Count)
+                throw new InvalidDataException($"Live animation decoder disagrees with {source}: {document.NativeAnimationError}");
             if (anims.Count != Number(model, "parsed_animations")) throw new InvalidDataException("Incomplete animation report.");
             foreach (var animation in anims)
             {
@@ -101,6 +103,13 @@ static class NativePoseAudit
                 if (binding["animation_name"] != animation["name"]) throw new InvalidDataException("Self animation binding index/name differs.");
                 byte[] translation = Convert.FromHexString(binding["translation_f32_hex"]);
                 var shift = new Vector3(BitConverter.ToSingle(translation, 0), BitConverter.ToSingle(translation, 4), BitConverter.ToSingle(translation, 8));
+                var clip = document.NativeAnimations[index];
+                if (clip.Name != animation["name"] || clip.Translation != shift || clip.Times.Length != frames)
+                    throw new InvalidDataException($"Animation identity mismatch: {source} {index}");
+                for (int k = 0; k < frames; k++)
+                    if (clip.Times[k] != Number(keyRows[k], "time_ms") || !clip.Sample(k).SequenceEqual(Frame(k)) ||
+                        clip.Events[k] != Encoding.GetEncoding(949).GetString(Convert.FromHexString(keyRows[k]["event_cp949_hex"])).TrimEnd('\0'))
+                        throw new InvalidDataException($"Animation frame mismatch: {source} {index} key {k}");
                 var selections = new List<(string Name, int From, int To, float Fraction)> { ("first", 0, 0, 0) };
                 if (frames > 1)
                 {
