@@ -1,5 +1,7 @@
 # CF Rez Manager
 
+[RF017 贴图冲突核查表（36 条路径，8 组来源）](docs/asset-mapping-register.md#rf017-texture-conflicts)
+
 English documentation is available in [README.en.md](README.en.md).
 
 ![主界面](assets/readme/image.png)

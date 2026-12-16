@@ -349,3 +349,22 @@ The body models and all four `M-motion_blue.ltb` copies have identical node indi
 The comparison table also records name overlap. Body pairs match all 29 node names; arm pairs share only `Scene Root`, with no matching non-root node. Shared names alone do not establish a valid animation binding.
 
 The [resource manifest](evidence/fireaim-marker-20261105-resources.tsv) records original archive paths, stored byte counts, MD5 and SHA-256. The [CFT fields](evidence/fireaim-marker-20261105-cft-links.tsv), [motion links](evidence/fireaim-marker-20261105-motion-links.tsv), [export slots](evidence/fireaim-marker-20261105-export-slots.tsv), and [guard checks](evidence/fireaim-marker-20261105-guards.tsv) preserve the evidence. Negative checks rejected an invalid DTX duplicate and inconsistent model-copy layouts. [Structure guards](evidence/fireaim-marker-20261105-structure-guards.tsv) reject four altered files without publishing their detailed metadata.
+
+### RF017 texture conflicts
+
+The [CharacterType snapshot](evidence/character-arms-20261114-logical-bindings.tsv) contains 80 bindings to 36 DTX paths under ModelTextures/PLAYERVIEW. Each path has distinct decoded pixels in every listed RF017.REZ copy. Counts below use unique paths. Each example covers one archive combination.
+
+| Directories | Paths | Example DTX |
+|---|---:|---|
+| rez4,rez5 | 12 | FVIEW_Arm_NYMPHS_BattleAngel_BL.dtx |
+| rez3,rez5 | 9 | FVIEW_ARM_CNDragonWoman_BL.dtx |
+| rez,rez3 | 4 | FVIEW_HAND_The_Fates_BL.dtx |
+| rez2,rez5 | 4 | FVIEW_ARM_VoidPersona_BL.dtx |
+| rez3,rez4 | 3 | FVIEW_ARM_Uhui_BL.dtx |
+| rez,rez5 | 2 | FVIEW_ARM_SJBSHIRT_BL.DTX |
+| rez2,rez4 | 1 | FVIEW_HAND_SWAT_Moscow_GR.dtx |
+| rez3,rez4,rez5 | 1 | FVIEW_ARM_Gargoyle_PC_BL.dtx |
+
+In the public LithTech [header](https://github.com/jsj2008/lithtech/blob/master/libs/rezmgr/rezmgr.h), OpenAdditional defaults to keeping existing items. [ReadDirBlock](https://github.com/jsj2008/lithtech/blob/master/libs/rezmgr/rezmgr.cpp) replaces a duplicate name when bOverwriteItems is enabled. Neither establishes CrossFire's load order or flag.
+
+Start with the rez4/rez5 example and Gargoyle_PC (three candidates). Record the client build, character, faction and selected archive from a matching asset manifest or loader log. Check the decoded pixel hash against the source copy. A single match cannot establish a global priority. Keep unmatched paths unresolved.

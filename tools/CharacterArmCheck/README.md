@@ -1,5 +1,7 @@
 # Character context checks
 
+[RF017 texture conflicts across 36 paths and eight archive combinations](../../docs/asset-mapping-register.md#rf017-texture-conflicts)
+
 Run from the repository on Windows with the .NET 8 SDK:
 
 ```powershell

@@ -1,5 +1,7 @@
 # CF Rez Manager
 
+[RF017 texture conflicts across 36 paths and eight archive combinations](docs/asset-mapping-register.md#rf017-texture-conflicts)
+
 中文点这里 [README.md](README.md).
 
 ![Main window](assets/readme/image.png)
