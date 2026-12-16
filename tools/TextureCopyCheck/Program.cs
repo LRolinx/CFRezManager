@@ -185,6 +185,16 @@ internal static class Program
             Family("_00", "_01")(model, [0, 2]).Count != 0)
             throw new Exception("Ambiguous scene texture family");
         Results.Add("Conflicting and incomplete texture ordinals\tskipped\tskipped\tpassed");
+        var parentOf = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
+            .GetMethod("MotionParent", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, string?>>();
+        const string folder = "Models/Character/AI_M-motion/";
+        if (parentOf(folder + "AI_M-motion_Bear") != folder + "AI_Bear" ||
+            parentOf(folder + "Bear_m-MOTION") != folder + "Bear" ||
+            parentOf(folder + "Bear") != null || parentOf(folder + "M-motion") != null ||
+            parentOf(folder + "AI_M-motionless") != null)
+            throw new Exception("Unexpected motion parent");
+        Results.Add("Character motion parent\tfilename only\tfilename only\tpassed");
         var socket = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
             .GetMethod("SocketTextureCandidates", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, Func<string, bool>, string[]>>();

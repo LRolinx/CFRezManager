@@ -186,14 +186,11 @@ internal static partial class LithTechModelTextureConfigIndex
                 .ToArray();
             if (skins.Length == 0 && path.StartsWith("Models/", StringComparison.OrdinalIgnoreCase) &&
                 !path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase) &&
-                !path.StartsWith("Models/SocketItem/", StringComparison.OrdinalIgnoreCase) &&
-                !path.StartsWith("Models/Character/", StringComparison.OrdinalIgnoreCase))
+                !path.StartsWith("Models/SocketItem/", StringComparison.OrdinalIgnoreCase))
             {
                 var family = sceneFamilies.Value(path, slots);
-                if (family.Count == 0 && path.EndsWith("-motion", StringComparison.OrdinalIgnoreCase))
+                if (family.Count == 0 && MotionParent(path) is { } parent)
                 {
-                    string parent = path[..^"-motion".Length];
-                    if (parent.EndsWith("_M", StringComparison.OrdinalIgnoreCase)) parent = parent[..^2];
                     family = sceneFamilies.Value(parent, slots);
                     if (family.Count > 0)
                     {
@@ -738,8 +735,20 @@ internal static partial class LithTechModelTextureConfigIndex
         return DistinctSkins(choices, Path.GetFileName(path));
     }
 
+    private static string? MotionParent(string path)
+    {
+        int start = path.LastIndexOf('/') + 1;
+        const string marker = "_M-motion";
+        int pos = path.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (pos > start && (pos + marker.Length == path.Length || path[pos + marker.Length] == '_'))
+            return path.Remove(pos, marker.Length);
+        return path.Length - start > "M-motion".Length && path.EndsWith("-motion", StringComparison.OrdinalIgnoreCase)
+            ? path[..^"-motion".Length] : null;
+    }
+
     private static string? PreviewBasePath(string path)
     {
+        if (path.StartsWith("Models/Character/", StringComparison.OrdinalIgnoreCase)) return MotionParent(path);
         if (!path.StartsWith("Models/PLAYERVIEW/PV-", StringComparison.OrdinalIgnoreCase)) return null;
         int nano = path.LastIndexOf("_nano_", StringComparison.OrdinalIgnoreCase);
         if (nano >= 0) return path.Remove(nano, 5);
@@ -756,8 +765,8 @@ internal static partial class LithTechModelTextureConfigIndex
             .Where(slot => !dictionary.ByModelPath.TryGetValue(path, out var direct) || !direct.ContainsKey(slot))
             .ToArray();
         if (unresolved.Length == 0) return;
-        var copies = index.ModelResourceItems.Where(item => item.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase)
-            && NormalizeModelResourcePath(GetModelResourcePath(item)).Equals(parent, StringComparison.OrdinalIgnoreCase)).ToArray();
+        var copies = PreviewModelItems(index, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { parent })
+            .Where(item => item.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase)).ToArray();
         if (copies.Length == 0) return;
         var decoded = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
         foreach (int slot in unresolved)
