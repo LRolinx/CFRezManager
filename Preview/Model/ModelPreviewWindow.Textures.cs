@@ -257,13 +257,14 @@ public partial class ModelPreviewWindow
                     var mesh = meshes[i];
                     if (!string.IsNullOrWhiteSpace(mesh.TexturePath))
                         images[i] = Read(mesh.TexturePath);
-                    if (images[i] == null && mesh.TextureSlotIndices is { Count: > 0 } stages &&
-                        bindings.TryGetValue(plan.MeshSlots?.GetValueOrDefault(mesh.Name, stages[0]) ?? stages[0], out var reference))
+                    if (images[i] == null && mesh.TextureSlotIndices is { Count: > 0 } stages)
                     {
-                        if (plan.NamedArmsOnly && stages[0] is 0 or 1 &&
-                            plan.Arms.ElementAtOrDefault(arms)?.Paths.ContainsKey(stages[0]) == true &&
-                            !(stages[0] == 1 && plan.VerifiedForearmSlot) &&
-                            !LithTechModelTextureConfigIndex.IsViewLimb(mesh.Name, stages[0])) continue;
+                        int slot = plan.MeshSlots?.GetValueOrDefault(mesh.Name, stages[0]) ?? stages[0];
+                        if (!bindings.TryGetValue(slot, out var reference)) continue;
+                        if (plan.NamedArmsOnly && slot is 0 or 1 &&
+                            plan.Arms.ElementAtOrDefault(arms)?.Paths.ContainsKey(slot) == true &&
+                            !(slot == 1 && plan.VerifiedForearmSlot) &&
+                            !LithTechModelTextureConfigIndex.IsViewLimb(mesh.Name, slot)) continue;
                         images[i] = Read(reference);
                     }
                 }

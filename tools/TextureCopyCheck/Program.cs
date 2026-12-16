@@ -210,6 +210,20 @@ internal static class Program
             .CreateDelegate<Func<LithTechModelDocument, LithTechModelDocument?[], Dictionary<string, int>?>>();
         var torso = new LithTechMesh("Body", [new(0,0,0), new(1,0,0), new(0,1,0)], [0,1,2],
             [new(0,0), new(1,0), new(0,1)], TextureSlotIndices: [0], HasAuthoritativeTextureBindings: true);
+        var remap = config.GetMethod("RemapViewLimbs", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<IReadOnlyList<LithTechMesh>, IReadOnlySet<int>, Dictionary<string, int>?>>();
+        var handMesh = torso with { Name = "Fview-hand2" };
+        var armMesh = torso with { Name = "Fview-arm2" };
+        var free = new HashSet<int> { 0, 1, 2 };
+        var sharedSlots = remap([handMesh, armMesh, torso], free);
+        if (sharedSlots?.Count != 2 || sharedSlots["Fview-hand2"] != 0 || sharedSlots["Fview-arm2"] != 1 ||
+            remap([handMesh with { TextureSlotIndices = [1] }, armMesh with { TextureSlotIndices = [2] }], free)?.Count != 2 ||
+            remap([handMesh, armMesh], new HashSet<int> { 1 }) != null ||
+            remap([handMesh, armMesh with { TexturePath = "assigned.dtx" }], free) != null ||
+            remap([handMesh, armMesh, armMesh], free) != null ||
+            remap([armMesh with { TextureSlotIndices = [1] }], free)?.Count != 1)
+            throw new Exception("Unexpected shared or shifted limb slot assignment");
+        Results.Add("Shared and shifted arm slots\tnamed limbs only\tnamed limbs only\tpassed");
         var faceMesh = torso with { Name = "Face", TextureSlotIndices = [1] };
         var original = new LithTechModelDocument("NPC", [torso, faceMesh], "", 0, 0);
         var motion = original with { Meshes = [faceMesh with { TextureSlotIndices = [0] }, torso] };

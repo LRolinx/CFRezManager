@@ -294,8 +294,12 @@ internal static partial class LithTechModelTextureConfigIndex
                     { IsPalette = true };
             bool namedHand = document.Meshes.Any(m => m.TextureSlotIndices is [0, ..] && IsViewLimb(m.Name, 0));
             bool namedArm = document.Meshes.Any(m => m.TextureSlotIndices is [1, ..] && IsViewLimb(m.Name, 1));
-            bool verifiedForearm = namedHand && !namedArm && IsArmSlot(document, 1);
-            bool namedPair = namedHand && (namedArm || verifiedForearm);
+            var limbSlots = arms.Length == 0 && path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase) &&
+                !common.ContainsKey(0) && !common.ContainsKey(1) && !skins.Any(s => s.Paths.ContainsKey(0) || s.Paths.ContainsKey(1))
+                ? RemapViewLimbs(document.Meshes, missing.Except(skins.SelectMany(s => s.Paths.Keys))
+                    .Except(common.Keys).ToHashSet()) : null;
+            bool verifiedForearm = limbSlots == null && namedHand && !namedArm && IsArmSlot(document, 1);
+            bool namedPair = limbSlots != null || namedHand && (namedArm || verifiedForearm);
             bool externalView = path.StartsWith("Models/Ampoule/PV-", StringComparison.OrdinalIgnoreCase);
             if ((externalView || path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase)) &&
                 (namedPair || arms.Any(a => a.Paths.ContainsKey(0) && a.Paths.ContainsKey(1))))
@@ -309,7 +313,7 @@ internal static partial class LithTechModelTextureConfigIndex
                     skins = skins.Where(s => !IsHandArmPair(s)).ToArray();
                 }
                 bool inferred = false;
-                if (namedPair && arms.Length == 0 && missing.Contains(0) && missing.Contains(1) &&
+                if (namedPair && arms.Length == 0 && (limbSlots != null || missing.Contains(0) && missing.Contains(1)) &&
                     !skins.Any(s => s.Paths.ContainsKey(0) || s.Paths.ContainsKey(1)) &&
                     !common.ContainsKey(0) && !common.ContainsKey(1))
                 {
@@ -330,7 +334,7 @@ internal static partial class LithTechModelTextureConfigIndex
                     arms = paletteArms;
                     inferred = arms.Length > 0;
                 }
-                if (skins.Length == 0 && missing.Contains(2) && !common.ContainsKey(2) &&
+                if (limbSlots == null && skins.Length == 0 && missing.Contains(2) && !common.ContainsKey(2) &&
                     !arms.Any(a => a.Paths.ContainsKey(2)) &&
                     ViewBodyCandidate(index, externalView ? "Models/PLAYERVIEW/" + Path.GetFileName(path) : path, document) is { } candidate)
                 {
@@ -339,7 +343,8 @@ internal static partial class LithTechModelTextureConfigIndex
                 }
                 return new(common, skins, arms)
                 {
-                    IsPalette = inferred, NamedArmsOnly = namedPair, VerifiedForearmSlot = verifiedForearm
+                    IsPalette = inferred, NamedArmsOnly = namedPair, VerifiedForearmSlot = verifiedForearm,
+                    MeshSlots = arms.Length > 0 ? limbSlots : null
                 };
             }
             return new(common, skins, arms);
@@ -376,13 +381,32 @@ internal static partial class LithTechModelTextureConfigIndex
         Path.GetFileName(hand).StartsWith("FVIEW_HAND", StringComparison.OrdinalIgnoreCase) &&
         Path.GetFileName(arm).StartsWith("FVIEW_ARM", StringComparison.OrdinalIgnoreCase);
 
+    internal static Dictionary<string, int>? RemapViewLimbs(IReadOnlyList<LithTechMesh> meshes, IReadOnlySet<int> unbound)
+    {
+        // Other meshes can share the original slot. Never infer a role for them.
+        var slots = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        bool shifted = false;
+        foreach (var mesh in meshes)
+        {
+            int role = IsViewLimb(mesh.Name, 0) ? 0 : IsViewLimb(mesh.Name, 1) ? 1 : -1;
+            if (role < 0) continue;
+            if (!mesh.HasAuthoritativeTextureBindings || mesh.TextureSlotIndices is not [var original] ||
+                !unbound.Contains(original) || !string.IsNullOrWhiteSpace(mesh.TexturePath) ||
+                !slots.TryAdd(mesh.Name, role)) return null;
+            shifted |= original != role;
+        }
+        if (slots.Count == 1 && !shifted && !meshes.Any(m =>
+            m.TextureSlotIndices is [var slot, ..] && slot is 0 or 1 && !slots.ContainsValue(slot))) return slots;
+        return shifted && slots.ContainsValue(0) && slots.ContainsValue(1) ? slots : null;
+    }
+
     internal static bool IsViewLimb(string name, int slot)
     {
         string key = name.Trim().ToUpperInvariant();
         return slot switch
         {
             0 => key is "FVIEW-HAND2" or "FVIEW-HAND02" or "FVIEW-HAND04" or "FVIEW-HAND05" or "FVIEW-HAND1" or "FVIEW-HAND003",
-            1 => key is "FVIEW-ARM2" or "FVIEW-AM2" or "FVIEW-ARM1" or "FVIEW-ARM003",
+            1 => key is "FVIEW-ARM2" or "FVIEW-AM2" or "FVIEW-ARM1" or "FVIEW-ARM003" or "FVIEW-AM003",
             _ => false
         };
     }
