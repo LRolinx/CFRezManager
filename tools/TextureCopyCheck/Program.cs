@@ -109,6 +109,7 @@ internal static class Program
         var invalid = Copy("invalid-exact", [], true);
         var invalidRoot = Root([invalid, Copy("valid-other", original, true)]);
         Expect("invalid physical source cannot fall through", Resolver(invalidRoot)(invalid.OutputRelativePath), null);
+        CheckDatIndex();
         if (resourceRoot is not null) RealDtxCases(resourceRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
         File.WriteAllLines(output, Results, new UTF8Encoding(false));
@@ -116,6 +117,31 @@ internal static class Program
     }
 
     private static RezFileNode WithMd5(RezFileNode file, string md5) => new(file.Name, file.FullPath, file.Extension, file.DataOffset, file.Size, file.Time, file.Id, md5);
+    private static void CheckDatIndex()
+    {
+        ExplorerItem Map(string file) => new()
+        {
+            Kind = ExplorerItemKind.LocalFile, Name = "Map.dat",
+            SourcePath = Path.Combine(FixtureRoot, file), OutputRelativePath = "Worlds/Map.dat"
+        };
+        var empty = Map("empty.dat");
+        var valid = Map("valid.dat");
+        var later = Map("later.dat");
+        File.WriteAllText(empty.SourcePath, "no references");
+        File.WriteAllText(later.SourcePath, "Textures/Later.dtx");
+        var create = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechDatTextureReferenceIndex")!
+            .GetMethod("CreateResolver")!;
+        var resolve = (Func<IEnumerable<string>, IReadOnlyList<string>>)create.Invoke(null, [Root([empty, valid, later])])!;
+        if (resolve(["Other"]).Count != 0) throw new Exception("Unexpected DAT match");
+        // A nonmatching query must not read or cache the missing file.
+        File.WriteAllText(valid.SourcePath, "Textures/A.DTX\0Textures/B.png\0Textures/a.dtx");
+        string[] expected = ["Textures/A.DTX", "Textures/B.png"];
+        if (!resolve(["Map"]).SequenceEqual(expected)) throw new Exception("DAT duplicate selection or order");
+        File.WriteAllText(valid.SourcePath, "Textures/Changed.dtx");
+        if (!resolve(["Worlds/Map.dat"]).SequenceEqual(expected)) throw new Exception("DAT alias cache");
+        Results.Add("DAT deferred read, duplicate order and alias cache\tA,B\tA,B\tpassed");
+    }
+
     private static ExplorerItem Root(IEnumerable<ExplorerItem> copies)
     {
         var root = new ExplorerItem { Name = "root", Kind = ExplorerItemKind.Directory };

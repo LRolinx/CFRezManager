@@ -368,3 +368,11 @@ The [CharacterType snapshot](evidence/character-arms-20261114-logical-bindings.t
 In the public LithTech [header](https://github.com/jsj2008/lithtech/blob/master/libs/rezmgr/rezmgr.h), OpenAdditional defaults to keeping existing items. [ReadDirBlock](https://github.com/jsj2008/lithtech/blob/master/libs/rezmgr/rezmgr.cpp) replaces a duplicate name when bOverwriteItems is enabled. Neither establishes CrossFire's load order or flag.
 
 Start with the rez4/rez5 example and Gargoyle_PC (three candidates). Record the client build, character, faction and selected archive from a matching asset manifest or loader log. Check the decoded pixel hash against the source copy. A single match cannot establish a global priority. Keep unmatched paths unresolved.
+
+### Full-root OBJ check
+
+A Release run of `--export-obj --root "<game directory>" --model Arm_WildWest_SP --output probe.obj` used the installed game root (rez through rez7) without a texture context. The single matched RF016 model produced 2 meshes, 4,458 vertices, 4,458 UV coordinates and 6,324 triangles. All face indices and material names were checked against the exported files. Both slots remained unresolved, consistent with the earlier A9350 check. No files or meshes were skipped.
+
+The run took 1,127 seconds. The highest observed private memory reading was 11,375,951,872 bytes at 15-second sampling intervals. Heap diagnostics were collected during the run. This is a single-model smoke test, not a batch throughput measurement. Earlier comparison runs were stopped under memory pressure, so no end-to-end speedup is claimed.
+
+A separate DAT resolver test used 16 plain and 16 LZMA files, each with 1 MiB of padding and two texture references. Across four runs, building the resolver and missing an unrelated name took 374-379 ms before and 4-5 ms after deferred loading. The first matching compressed map took another 19-21 ms with deferred loading. The ordered results agreed.

@@ -65,16 +65,11 @@ internal static class LithTechDatTextureReferenceIndex
                 continue;
             }
 
-            IReadOnlyList<string> textureReferences = TryExtractTextureReferences(item);
-            if (textureReferences.Count == 0)
-            {
-                continue;
-            }
-
             string path = string.IsNullOrWhiteSpace(item.OutputRelativePath)
                 ? item.Name
                 : item.OutputRelativePath;
-            var indexItem = new DatTextureReferenceItem(path, item.Name, textureReferences);
+            var indexItem = new DatTextureReferenceItem(path,
+                new Lazy<IReadOnlyList<string>>(() => TryExtractTextureReferences(item)));
             allItems.Add(indexItem);
 
             foreach (string key in EnumerateLookupKeys(path).Concat(EnumerateLookupKeys(item.Name)))
@@ -105,12 +100,14 @@ internal static class LithTechDatTextureReferenceIndex
 
                 foreach (DatTextureReferenceItem item in items)
                 {
-                    if (!seenItems.Add(item.Path))
+                    // An empty copy must not hide a later usable copy of the same path.
+                    if (seenItems.Contains(item.Path) || item.TextureReferences.Value.Count == 0)
                     {
                         continue;
                     }
 
-                    foreach (string texture in item.TextureReferences)
+                    seenItems.Add(item.Path);
+                    foreach (string texture in item.TextureReferences.Value)
                     {
                         if (seenTextures.Add(texture))
                         {
@@ -185,6 +182,13 @@ internal static class LithTechDatTextureReferenceIndex
 
         for (int offset = 0; offset < data.Length; offset++)
         {
+            int nextDot = data.AsSpan(offset).IndexOf((byte)'.');
+            if (nextDot < 0)
+            {
+                break;
+            }
+
+            offset += nextDot;
             foreach (byte[] extension in TextureExtensionBytes)
             {
                 if (!HasAsciiAt(data, offset, extension))
@@ -292,7 +296,7 @@ internal static class LithTechDatTextureReferenceIndex
             byLookupKey[key] = items;
         }
 
-        if (!items.Any(existing => string.Equals(existing.Path, item.Path, StringComparison.OrdinalIgnoreCase)))
+        if (items.Count == 0 || !ReferenceEquals(items[^1], item))
         {
             items.Add(item);
         }
@@ -384,6 +388,5 @@ internal static class LithTechDatTextureReferenceIndex
 
     private sealed record DatTextureReferenceItem(
         string Path,
-        string Name,
-        IReadOnlyList<string> TextureReferences);
+        Lazy<IReadOnlyList<string>> TextureReferences);
 }

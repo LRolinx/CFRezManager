@@ -2,6 +2,8 @@
 
 [RF017 texture conflicts across 36 paths and eight archive combinations](../../docs/asset-mapping-register.md#rf017-texture-conflicts)
 
+OBJ texture lookup now reads DAT content on demand. This change leaves the standalone structure audit and its input requirements unchanged.
+
 The [cache-model inventory](../../docs/evidence/cft-catalog-20261105-structure-validation.tsv) independently verifies 196 complete native files, 5,866 nodes, 20,055 animations, 1,446 sockets and 392 blend masks. Its 184 external child declarations retain 726 physical candidates; 718 share hierarchies and one shares bind matrices. [ModelBute candidates](../../docs/evidence/cft-catalog-20261105-bone-node-candidates.tsv) compare declared names with these nodes without assigning runtime hit regions. CFT float values are verified separately from the native float32 records. The shared texture resolver groups physical copies, reuses agreed slot layouts, and scopes mapping work to the requested model's related CFT/LTC rows; this does not alter the native structure counts. All 128 structure checks pass; channels, poses and skinning were not inspected for this snapshot.
 
 The [DemonicBeast world model record](../../docs/evidence/demonicbeast-20261114-models.tsv) verifies two nodes, one embedded animation and two sockets in `QV-D.E_DemonicBeast_R.LTB`. The preview selector confirms weapon slot 0; the item selector's mesh-name fallback remains separate. This evidence does not validate animation playback or skin deformation.

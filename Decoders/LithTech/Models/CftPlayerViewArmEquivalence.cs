@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.IO;
 using System.Globalization;
 using System.Security.Cryptography;
@@ -207,7 +208,12 @@ internal static class CftPlayerViewArmEquivalence
         return signatures;
     }
 
-    private static string? GetTextureLayoutSignature(LithTechMesh mesh)
+    private static readonly ConditionalWeakTable<LithTechMesh, string> TextureLayoutSignatureCache = new();
+
+    private static string? GetTextureLayoutSignature(LithTechMesh mesh) =>
+        TextureLayoutSignatureCache.GetValue(mesh, static key => ComputeTextureLayoutSignature(key)!);
+
+    private static string? ComputeTextureLayoutSignature(LithTechMesh mesh)
     {
         if (!mesh.HasAuthoritativeTextureBindings || !TryGetTextureCoordinateSets(mesh, out IReadOnlyList<IReadOnlyList<LithTechVector2>?> uvSets) ||
             mesh.Vertices.Count == 0 || mesh.TriangleIndices.Count == 0 || mesh.TriangleIndices.Count % 3 != 0 ||
@@ -324,7 +330,12 @@ internal static class CftPlayerViewArmEquivalence
         return signatures;
     }
 
-    private static string? GetTextureUvTriangleSignature(LithTechMesh mesh)
+    private static readonly ConditionalWeakTable<LithTechMesh, string> TextureUvTriangleSignatureCache = new();
+
+    private static string? GetTextureUvTriangleSignature(LithTechMesh mesh) =>
+        TextureUvTriangleSignatureCache.GetValue(mesh, static key => ComputeTextureUvTriangleSignature(key)!);
+
+    private static string? ComputeTextureUvTriangleSignature(LithTechMesh mesh)
     {
         if (!mesh.HasAuthoritativeTextureBindings || !TryGetTextureCoordinateSets(mesh, out IReadOnlyList<IReadOnlyList<LithTechVector2>?> uvSets) ||
             mesh.Vertices.Count == 0 || mesh.TriangleIndices.Count == 0 || mesh.TriangleIndices.Count % 3 != 0 ||
@@ -335,6 +346,7 @@ internal static class CftPlayerViewArmEquivalence
         }
 
         string Number(double value) => (value == 0 ? 0 : value).ToString("R", CultureInfo.InvariantCulture);
+        var formattedVertices = new string?[mesh.Vertices.Count];
         var triangles = new List<string>(mesh.TriangleIndices.Count / 3);
         for (int offset = 0; offset < mesh.TriangleIndices.Count; offset += 3)
         {
@@ -343,6 +355,11 @@ internal static class CftPlayerViewArmEquivalence
             {
                 int index = mesh.TriangleIndices[offset + corner];
                 if (index < 0 || index >= mesh.Vertices.Count) return null;
+                if (formattedVertices[index] is string formatted)
+                {
+                    corners[corner] = formatted;
+                    continue;
+                }
                 var values = new List<string>(uvSets.Count * 2);
                 foreach (IReadOnlyList<LithTechVector2>? uvSet in uvSets)
                 {
@@ -358,7 +375,7 @@ internal static class CftPlayerViewArmEquivalence
                     values.Add(Number(uv.Y));
                 }
 
-                corners[corner] = string.Join(",", values);
+                corners[corner] = formattedVertices[index] = string.Join(",", values);
             }
 
             Array.Sort(corners, StringComparer.Ordinal);
@@ -385,7 +402,12 @@ internal static class CftPlayerViewArmEquivalence
         return Convert.ToHexString(SHA256.HashData(bytes.GetBuffer().AsSpan(0, (int)bytes.Length)));
     }
 
-    private static string? GetTextureGeometryUvSignature(LithTechMesh mesh)
+    private static readonly ConditionalWeakTable<LithTechMesh, string> TextureGeometryUvSignatureCache = new();
+
+    private static string? GetTextureGeometryUvSignature(LithTechMesh mesh) =>
+        TextureGeometryUvSignatureCache.GetValue(mesh, static key => ComputeTextureGeometryUvSignature(key)!);
+
+    private static string? ComputeTextureGeometryUvSignature(LithTechMesh mesh)
     {
         if (!mesh.HasAuthoritativeTextureBindings || !TryGetTextureCoordinateSets(mesh, out IReadOnlyList<IReadOnlyList<LithTechVector2>?> uvSets) ||
             mesh.Vertices.Count == 0 || mesh.TriangleIndices.Count == 0 || mesh.TriangleIndices.Count % 3 != 0 ||
@@ -396,6 +418,7 @@ internal static class CftPlayerViewArmEquivalence
         }
 
         string Number(double value) => (value == 0 ? 0 : value).ToString("R", CultureInfo.InvariantCulture);
+        var formattedVertices = new string?[mesh.Vertices.Count];
         var triangles = new List<string>(mesh.TriangleIndices.Count / 3);
         for (int offset = 0; offset < mesh.TriangleIndices.Count; offset += 3)
         {
@@ -404,6 +427,11 @@ internal static class CftPlayerViewArmEquivalence
             {
                 int index = mesh.TriangleIndices[offset + corner];
                 if (index < 0 || index >= mesh.Vertices.Count) return null;
+                if (formattedVertices[index] is string formatted)
+                {
+                    corners[corner] = formatted;
+                    continue;
+                }
                 LithTechVector3 position = mesh.Vertices[index];
                 if (!double.IsFinite(position.X) || !double.IsFinite(position.Y) || !double.IsFinite(position.Z)) return null;
                 var values = new List<string>(3 + uvSets.Count * 2)
@@ -424,7 +452,7 @@ internal static class CftPlayerViewArmEquivalence
                     values.Add(Number(uv.Y));
                 }
 
-                corners[corner] = string.Join(",", values);
+                corners[corner] = formattedVertices[index] = string.Join(",", values);
             }
 
             Array.Sort(corners, StringComparer.Ordinal);

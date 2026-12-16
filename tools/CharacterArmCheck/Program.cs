@@ -31,6 +31,11 @@ static partial class Program
         {
             string file = Path.Combine(source, relative); Directory.CreateDirectory(Path.GetDirectoryName(file)!); File.WriteAllBytes(file, data);
         }
+        var cache = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < 260; i++)
+            Call("LithTechModelTextureConfigIndex", "CacheDecodedModelDocument", cache, $"model{i}", null);
+        Check("bounded model cache retains the latest 128 entries across two rotations",
+            cache.Count == 128 && Enumerable.Range(132, 128).All(i => cache.ContainsKey($"model{i}")));
         Save(ModelPath, Model()); Save("Table/CharacterType.CFT", Table());
         int color = 0;
         foreach (int row in new[] { 0, 1 }) foreach (string side in new[] { "GR", "BL" }) foreach (string role in new[] { "Hand", "Arm" })
@@ -41,6 +46,20 @@ static partial class Program
         Check("native triangle fixture has two authoritative slots", decoded && decode[3] is LithTechModelDocument d &&
             d.Meshes.Count == 2 && d.Meshes.All(m => m.HasAuthoritativeTextureBindings) &&
             d.Meshes.SelectMany(m => m.TextureSlotIndices!).SequenceEqual(new[] { 0, 1 }));
+        var sampleMesh = ((LithTechModelDocument)decode[3]!).Meshes[0];
+        foreach (var (owner, method) in new[]
+        {
+            ("CftPlayerViewArmEquivalence", "GetTextureLayoutSignature"),
+            ("CftPlayerViewArmEquivalence", "GetTextureUvTriangleSignature"),
+            ("CftPlayerViewArmEquivalence", "GetTextureGeometryUvSignature"),
+            ("LithTechModelTextureConfigIndex", "GetVerifiedTextureUvTriangleSignature")
+        })
+        {
+            object? signature = Call(owner, method, sampleMesh);
+            Check(method + " reuses a valid mesh only", signature is string &&
+                ReferenceEquals(signature, Call(owner, method, sampleMesh)) &&
+                Call(owner, method, sampleMesh with { TriangleIndices = [] }) is null);
+        }
         var root = (ExplorerItem)Call("LithTechObjExportCommand", "BuildDirectoryTree", source)!;
         Call("LithTechObjExportCommand", "LoadAllArchives", root);
         var resolver = (Func<string, string, int, IReadOnlyList<string>>)Call("LithTechModelTextureConfigIndex", "CreateTextureContextSlotResolver", root)!;

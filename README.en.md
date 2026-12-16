@@ -2,6 +2,8 @@
 
 [RF017 texture conflicts across 36 paths and eight archive combinations](docs/asset-mapping-register.md#rf017-texture-conflicts)
 
+OBJ export indexes DAT names and paths before reading texture references. Matching aliases share one decode. Layout and UV signatures are reused only for the same mesh instance. Arm comparisons release decoded copies when moving to the next path and retain the signatures. A model with insufficient local mapping evidence still triggers a full catalog check, which can take several minutes. The [single-model check from a full game root](docs/asset-mapping-register.md#full-root-obj-check) took 18 min 47 s and reached 10.6 GiB of sampled private memory.
+
 中文点这里 [README.md](README.md).
 
 ![Main window](assets/readme/image.png)

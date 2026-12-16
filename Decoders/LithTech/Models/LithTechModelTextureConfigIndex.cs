@@ -90,6 +90,7 @@ internal static class LithTechModelTextureConfigIndex
     private const int MaxUccMapBytes = 4 * 1024 * 1024;
     private const int MaxClientShellBytes = 192 * 1024 * 1024;
     private const int MaxInferredTextureBytes = 64 * 1024 * 1024;
+    private static readonly ConditionalWeakTable<Dictionary<string, LithTechModelDocument?>, Queue<string>> ModelCacheOrders = new();
     private const int MaxCachedSlotMappingModelDocuments = 128;
     private const int MaxCachedScopedModelTextureDictionaries = 8;
     private const int MaxTextureSlotIndex = byte.MaxValue;
@@ -4191,6 +4192,8 @@ internal static class LithTechModelTextureConfigIndex
         IReadOnlyDictionary<uint, IReadOnlyList<string>> weaponPreviewContextsByItemId =
             BuildWeaponPreviewContextsByItemId(crossFireScriptItems);
         var verifiedTexturePathCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        // Keep small slot summaries after the mesh documents have been evicted.
+        var usedSlotsByCopy = new Dictionary<ExplorerItem, int[]>(ReferenceEqualityComparer.Instance);
         var verifiedCftModelCopyHashCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         var decodedModels = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
         foreach (TextureConfigItem configItem in configItems.Where(configItem =>
@@ -4841,25 +4844,25 @@ internal static class LithTechModelTextureConfigIndex
                         .Concat(relatedModelItems.Select(item => (item, relatedResourcePath, true)));
                     foreach ((ExplorerItem mappedModelItem, string mappedModelPath, bool isChild) in modelsToValidate)
                     {
-                        LithTechModelDocument? mappedDocument = TryDecodeSlotInheritanceModel(
-                            mappedModelItem,
-                            mappedModelPath,
-                            decodedModels);
-                        int[] modelSlotSet = mappedDocument?.Meshes
-                            .SelectMany(mesh => mesh.TextureSlotIndices ?? [])
-                            .Distinct()
-                            .ToArray() ?? [];
-                        // A typed CFT row explicitly relates the parent and
-                        // child model references to these texture fields. Keep
-                        // only CFT slots used by both logical models; physical
-                        // revisions may omit unused slots and animation geometry
-                        // or mesh ordering may differ.
-                        if (mappedDocument is null)
+                        if (!usedSlotsByCopy.TryGetValue(mappedModelItem, out int[]? modelSlotSet))
                         {
-                            allRelatedCopiesValidated = false;
-                            break;
+                            LithTechModelDocument? mappedDocument = TryDecodeSlotInheritanceModel(
+                                mappedModelItem, mappedModelPath, decodedModels);
+                            if (mappedDocument is null)
+                            {
+                                allRelatedCopiesValidated = false;
+                                break;
+                            }
+
+                            modelSlotSet = mappedDocument.Meshes
+                                .SelectMany(mesh => mesh.TextureSlotIndices ?? [])
+                                .Distinct()
+                                .ToArray();
+                            usedSlotsByCopy.Add(mappedModelItem, modelSlotSet);
                         }
 
+                        // Physical revisions can omit unused slots. Compare the union
+                        // on each side of the CFT parent/child relationship.
                         (isChild ? childUsedSlots : parentUsedSlots).UnionWith(modelSlotSet);
                     }
 
@@ -7920,7 +7923,10 @@ internal static class LithTechModelTextureConfigIndex
         var geometryUvTextureSlotSignatures = new Dictionary<string, IReadOnlyDictionary<int, string>?>(StringComparer.OrdinalIgnoreCase);
         var uvTriangleTextureSlotSignatures = new Dictionary<string, IReadOnlyDictionary<int, string>?>(StringComparer.OrdinalIgnoreCase);
         var roleMeshGeometryUvSignatures = new Dictionary<string, IReadOnlyDictionary<(int Slot, string MeshName), string>?>(StringComparer.OrdinalIgnoreCase);
-        var textureSlotDocuments = new Dictionary<string, IReadOnlyList<LithTechModelDocument>?>(StringComparer.OrdinalIgnoreCase);
+        // All four signature checks run together for one path. Retain their
+        // compact results, but release the decoded copies when advancing.
+        string? currentSlotPath = null;
+        IReadOnlyList<LithTechModelDocument>? currentSlotDocuments = null;
         var contextsBySourceModel = new Dictionary<string, List<KeyValuePair<string, Dictionary<int, string?>>>>(StringComparer.OrdinalIgnoreCase);
         foreach (KeyValuePair<string, Dictionary<int, string?>> binding in directContexts)
         {
@@ -8253,7 +8259,11 @@ internal static class LithTechModelTextureConfigIndex
 
         IReadOnlyList<LithTechModelDocument>? GetTextureSlotDocuments(string path)
         {
-            if (textureSlotDocuments.TryGetValue(path, out IReadOnlyList<LithTechModelDocument>? cached)) return cached;
+            if (string.Equals(currentSlotPath, path, StringComparison.OrdinalIgnoreCase))
+                return currentSlotDocuments;
+
+            currentSlotPath = path;
+            currentSlotDocuments = null;
             if (!modelItems.TryGetValue(path, out ExplorerItem[]? copies))
             {
                 // CharacterType.CFT refers to player-view arms as ArmModel/Arm_*.
@@ -8262,12 +8272,12 @@ internal static class LithTechModelTextureConfigIndex
                 if (!normalizedPath.StartsWith("ArmModel/Arm_", StringComparison.OrdinalIgnoreCase) ||
                     !modelItems.TryGetValue("Models/PLAYERVIEW/" + normalizedPath, out copies))
                 {
-                    return textureSlotDocuments[path] = null;
+                    return null;
                 }
             }
 
             if (copies.Length == 0)
-                return textureSlotDocuments[path] = null;
+                return null;
 
             var documents = new List<LithTechModelDocument>(copies.Length);
             foreach (ExplorerItem copy in copies)
@@ -8276,11 +8286,11 @@ internal static class LithTechModelTextureConfigIndex
                 byte[]? data = TryReadItemBytes(copy, 64 * 1024 * 1024);
                 if (data is null || !LithTechModelDecoder.TryDecode(data, GetModelResourcePath(copy), "ltb",
                         out LithTechModelDocument? document, out _) || document is null)
-                    return textureSlotDocuments[path] = null;
+                    return null;
                 documents.Add(document);
             }
 
-            return textureSlotDocuments[path] = documents;
+            return currentSlotDocuments = documents;
         }
     }
 
@@ -9920,7 +9930,12 @@ internal static class LithTechModelTextureConfigIndex
         return normalized;
     }
 
-    private static string? GetVerifiedTextureUvTriangleSignature(LithTechMesh mesh)
+    private static readonly ConditionalWeakTable<LithTechMesh, string> VerifiedTextureUvTriangleSignatureCache = new();
+
+    private static string? GetVerifiedTextureUvTriangleSignature(LithTechMesh mesh) =>
+        VerifiedTextureUvTriangleSignatureCache.GetValue(mesh, static key => ComputeVerifiedTextureUvTriangleSignature(key)!);
+
+    private static string? ComputeVerifiedTextureUvTriangleSignature(LithTechMesh mesh)
     {
         IReadOnlyList<LithTechVector2>? uvCoordinates = mesh.TextureCoordinates;
         if (mesh.TextureCoordinateSetCount != 1 || uvCoordinates is null ||
@@ -11050,13 +11065,15 @@ internal static class LithTechModelTextureConfigIndex
         string cacheKey,
         LithTechModelDocument? document)
     {
+        // Dictionary reuses removed entries. Keys.First() can repeatedly
+        // evict the newest model and pin the rest of the first 128.
+        Queue<string> order = ModelCacheOrders.GetValue(decodedModels, static models => new Queue<string>(models.Keys));
         if (decodedModels.Count >= MaxCachedSlotMappingModelDocuments)
         {
-            // Global mapping indexes inspect the full model catalog. Evict one
-            // decoded document at a time to keep their model cache bounded.
-            decodedModels.Remove(decodedModels.Keys.First());
+            decodedModels.Remove(order.Dequeue());
         }
 
+        order.Enqueue(cacheKey);
         decodedModels[cacheKey] = document;
     }
 
