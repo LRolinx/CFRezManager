@@ -1,5 +1,12 @@
 # Character context checks
 
+Run the optional Blender check against a generated fixture folder containing `row-0-GR.obj` and `missing.obj`. It tests both entry points, preservation of existing objects, UVs, packed images and missing resources.
+
+```powershell
+blender --background --factory-startup --python-exit-code 1 --python tools/CharacterArmCheck/blender_check.py -- "<fixture directory>"
+```
+
+
 [RF017 texture conflicts across 36 paths and eight archive combinations](../../docs/asset-mapping-register.md#rf017-texture-conflicts)
 
 One isolated model with two missing textures must produce a single CLI warning and a usable OBJ. Four fully textured exports must produce no warning.

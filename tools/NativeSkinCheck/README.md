@@ -1,5 +1,8 @@
 # Native LTB skin checks
 
+The [Blender import](../../README.en.md#import-into-blender) uses static OBJ geometry. The skin weights verified here remain in the source model.
+
+
 [RF017 texture conflicts across 36 paths and eight archive combinations](../../docs/asset-mapping-register.md#rf017-texture-conflicts)
 
 Missing mesh textures trigger an OBJ warning. Native skin checks still use the exported geometry and slot reports.

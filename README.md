@@ -14,6 +14,16 @@ English documentation is available in [README.en.md](README.en.md).
 
 CF Rez Manager 是一个 Windows WPF 工具，用来浏览、搜索、预览、解包和重新打包 LithTech / CrossFire 的 `.rez` 资源包，也能直接查看已解包目录里的散文件资源。
 
+
+## 导入 Blender
+
+选中一个或多个模型，右键选择 **Blender**。
+
+- **在新窗口中导入** 会启动独立的 Blender 窗口。首次选择 `blender.exe`，按住 Shift 点击可更换程序。无需安装插件。
+- **发送到插件** 保留当前 Blender 场景。首次在 Blender 偏好设置的插件页选择「从磁盘安装」，选取发布目录中的 [cf_rez_import.py](Blender/cf_rez_import.py) 并启用。发送后在物体模式下选择「文件 → 导入 → CF Rez Manager」追加最近一次发送的模型。
+
+两种方式都使用 OBJ/MTL 传递静态网格、UV 和漫反射贴图，图片自动打包。请保存为 .blend 文件。骨骼、蒙皮权重和动画不随 OBJ 导入。缺图时可打开包含全部 REZ 包的游戏根目录重试。中间文件保存在 `D:\.Temp\CFRezManager\Blender`，没有该临时目录时使用系统临时目录。清理后需重新发送。已在 Blender 5.3 Beta 测试。
+
 ## 能做什么
 
 - 浏览 `.rez` 包、REZ 内部目录和普通资源文件夹。

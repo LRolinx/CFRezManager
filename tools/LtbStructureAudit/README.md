@@ -1,5 +1,8 @@
 # LTB structure audit
 
+The [Blender import](../../README.en.md#import-into-blender) transfers static meshes. Bone names and animation records remain available through this audit.
+
+
 [RF017 texture conflicts across 36 paths and eight archive combinations](../../docs/asset-mapping-register.md#rf017-texture-conflicts)
 
 The missing-texture warning applies to OBJ export. Structure audits can still run with the model alone.

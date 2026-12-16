@@ -328,6 +328,12 @@ public partial class MainWindow : Window
             ["CopyNameClipboardBusy"] = ("\u526a\u8d34\u677f\u6b63\u88ab\u5176\u4ed6\u7a0b\u5e8f\u5360\u7528\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002", "Clipboard is busy. Please try again."),
             ["DecodeBank"] = ("\u89e3\u7801 BANK...", "Decode BANK..."),
             ["ExportObj"] = ("\u5bfc\u51fa OBJ...", "Export OBJ..."),
+            ["BlenderOpen"] = ("在新窗口中导入", "Import in New Window"),
+            ["BlenderSend"] = ("发送到插件", "Send to Add-on"),
+            ["BlenderSelect"] = ("选择 blender.exe", "Select blender.exe"),
+            ["BlenderSent"] = ("已发送。在 Blender 中选择「文件 → 导入 → CF Rez Manager」。", "Sent. In Blender, choose File → Import → CF Rez Manager."),
+            ["BlenderStarted"] = ("已启动 Blender，正在导入模型。", "Blender started. Importing models."),
+            ["BlenderFailed"] = ("发送到 Blender 失败", "Could not send to Blender"),
             ["ExportCft"] = ("导出 XLSX...", "Export XLSX..."),
             ["SaveCftTitle"] = ("导出 CFT 表格", "Export CFT table"),
             ["XlsxFileFilter"] = ("Excel 工作簿 (*.xlsx)|*.xlsx", "Excel workbook (*.xlsx)|*.xlsx"),
@@ -820,6 +826,40 @@ public partial class MainWindow : Window
         await ExportModelsToObjAsync(selectedItems, outputPath);
     }
 
+    private async void BlenderOpen_Click(object sender, RoutedEventArgs e) => await SendToBlenderAsync(true);
+    private async void BlenderSend_Click(object sender, RoutedEventArgs e) => await SendToBlenderAsync(false);
+
+    private async Task SendToBlenderAsync(bool launch)
+    {
+        var items = GetSelectedExplorerItems();
+        if (_isBusy || items.Count == 0) return;
+        try
+        {
+            if (launch && (!File.Exists(_settings.BlenderExecutable) ||
+                           Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)))
+            {
+                using var dialog = new Forms.OpenFileDialog
+                {
+                    Title = T("BlenderSelect"), Filter = "Blender|blender.exe", FileName = "blender.exe"
+                };
+                if (dialog.ShowDialog() != Forms.DialogResult.OK) return;
+                _settings.BlenderExecutable = dialog.FileName;
+                _settings.Save();
+            }
+
+            string output = BlenderBridge.CreateOutputPath();
+            await ExportModelsToObjAsync(items, output, result =>
+            {
+                BlenderBridge.Send(result, launch ? _settings.BlenderExecutable : null);
+                SetStatus(launch ? "BlenderStarted" : "BlenderSent");
+            });
+        }
+        catch (Exception ex)
+        {
+            ShowError("BlenderFailed", ex);
+        }
+    }
+
     private async void ExportCftMenuItem_Click(object sender, RoutedEventArgs e)
     {
         List<ExplorerItem> selectedItems = GetSelectedExplorerItems();
@@ -997,7 +1037,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task ExportModelsToObjAsync(IReadOnlyCollection<ExplorerItem> items, string outputPath)
+    private async Task ExportModelsToObjAsync(IReadOnlyCollection<ExplorerItem> items, string outputPath,
+        Action<LithTechObjExportResult>? onExported = null)
     {
         SetBusy(true, keepSearchEnabled: true);
 
@@ -1102,6 +1143,7 @@ public partial class MainWindow : Window
                 result.ExportResult.MtlPath,
                 result.ExportResult.TextureDirectoryPath,
                 GetObjExportDiagnosticPath(result.ExportResult, result.MappingReportPath));
+            onExported?.Invoke(result.ExportResult);
             if (result.ExportResult.MissingTextureCount > 0)
             {
                 string message = FormatText("ObjMissingTextures", result.ExportResult.MissingTextureCount)
@@ -1113,7 +1155,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            ShowError("ExportObjFailed", ex);
+            ShowError(onExported is null ? "ExportObjFailed" : "BlenderFailed", ex);
         }
         finally
         {
@@ -2639,6 +2681,10 @@ public partial class MainWindow : Window
                             selectedItems.Any(item => item.IsContainer || item.IsModelPreviewCandidate);
         ExportObjMenuItem.Visibility = canExportObj ? Visibility.Visible : Visibility.Collapsed;
         ExportObjMenuItem.IsEnabled = !_isBusy && canExportObj;
+        BlenderMenuItem.Visibility = ExportObjMenuItem.Visibility;
+        BlenderMenuItem.IsEnabled = ExportObjMenuItem.IsEnabled;
+        BlenderOpenItem.Header = T("BlenderOpen");
+        BlenderSendItem.Header = T("BlenderSend");
         ExportObjMenuItem.Header = T("ExportObj");
         bool canExportCft = selectedItems.Count == 1 && !selectedItems[0].IsContainer &&
                             selectedItems[0].FileExtension.Equals("cft", StringComparison.OrdinalIgnoreCase);

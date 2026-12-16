@@ -1,5 +1,8 @@
 # Texture copy checks
 
+The [Blender check](../CharacterArmCheck/README.md) verifies that exported images are packed and missing textures leave geometry importable.
+
+
 [RF017 texture conflicts across 36 paths and eight archive combinations](../../docs/asset-mapping-register.md#rf017-texture-conflicts)
 
 OBJ export reports missing mesh textures once per batch. The [character checks](../CharacterArmCheck/README.md) cover warnings for missing and complete resources.

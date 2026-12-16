@@ -448,6 +448,10 @@
                                 <MenuItem x:Name="ExportObjMenuItem"
                                           Header="Export OBJ..."
                                           Click="ExportObjMenuItem_Click"/>
+                                <MenuItem x:Name="BlenderMenuItem" Header="Blender">
+                                    <MenuItem x:Name="BlenderOpenItem" Click="BlenderOpen_Click"/>
+                                    <MenuItem x:Name="BlenderSendItem" Click="BlenderSend_Click"/>
+                                </MenuItem>
                                 <MenuItem x:Name="ExportCftMenuItem"
                                           Header="导出 XLSX..."
                                           Click="ExportCftMenuItem_Click"/>

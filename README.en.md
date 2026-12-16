@@ -14,6 +14,16 @@ OBJ export indexes DAT names and paths before reading texture references. Matchi
 
 CF Rez Manager is a Windows WPF tool for browsing, searching, previewing, extracting, and packing LithTech / CrossFire `.rez` archives. It can also inspect loose resource files from extracted folders.
 
+
+## Import into Blender
+
+Select one or more models and right-click **Blender**.
+
+- **Import in New Window** starts a separate Blender instance. Choose `blender.exe` once. Shift-click to change it. No add-on installation is required.
+- **Send to Add-on** prepares the selection for an existing scene. In Blender Preferences, open Add-ons, choose Install from Disk, select [cf_rez_import.py](Blender/cf_rez_import.py) and enable it. In Object Mode choose File → Import → CF Rez Manager to append the latest selection.
+
+Both paths transfer static OBJ/MTL meshes, UVs and diffuse textures. Images are packed. Save the scene as a .blend file. Bones, skin weights and animations are omitted. If textures are missing, try the full game resource directory. Transfers stay under `D:\.Temp\CFRezManager\Blender` or the system temp directory. Resend after clearing those files. Tested with Blender 5.3 Beta.
+
 ## What It Does
 
 - Browse `.rez` archives, internal REZ folders, and normal resource folders.
