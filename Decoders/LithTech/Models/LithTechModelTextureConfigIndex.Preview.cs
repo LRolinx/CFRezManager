@@ -188,10 +188,19 @@ internal static partial class LithTechModelTextureConfigIndex
                 !path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase) &&
                 !path.StartsWith("Models/SocketItem/", StringComparison.OrdinalIgnoreCase))
             {
-                var family = sceneFamilies.Value(path, slots);
+                Dictionary<int, string> Family(string model)
+                {
+                    var numbered = sceneFamilies.Value(model, slots);
+                    if (numbered.Count > 0 || !model.StartsWith("Models/Character/AIMode/", StringComparison.OrdinalIgnoreCase))
+                        return numbered;
+                    var names = document.Meshes.Where(m => m.TextureSlotIndices is [_, ..])
+                        .ToLookup(m => m.TextureSlotIndices![0], m => m.Name.Trim().ToLowerInvariant());
+                    return NpcFamily("ModelTextures/" + model["Models/".Length..], slots, names, index.ResourcePaths.Contains);
+                }
+                var family = Family(path);
                 if (family.Count == 0 && MotionParent(path) is { } parent)
                 {
-                    family = sceneFamilies.Value(parent, slots);
+                    family = Family(parent);
                     if (family.Count > 0)
                     {
                         var copies = PreviewModelItems(index, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { parent })
@@ -733,6 +742,21 @@ internal static partial class LithTechModelTextureConfigIndex
         var choices = contexts.Values.Select(set => set.Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
             .ToDictionary(kv => kv.Key, kv => kv.Value!));
         return DistinctSkins(choices, Path.GetFileName(path));
+    }
+
+    private static Dictionary<int, string> NpcFamily(string prefix, int[] slots,
+        ILookup<int, string> names, Func<string, bool> exists)
+    {
+        Dictionary<int, string> set = [];
+        // Both merchant models spell the body mesh "Bdoy". Coins share the box atlas.
+        if (slots.Length == 3 && names[0].SequenceEqual(["bdoy"]) &&
+            names[1].Contains("face_new") && names[1].All(n => n.StartsWith("face_", StringComparison.Ordinal)) &&
+            names[2].Contains("peddlebox_up") && names[2].Contains("peddlebox_down"))
+            set = new() { [0] = prefix + "_Body.dtx", [1] = prefix + "_Face.dtx", [2] = prefix + "Box.dtx" };
+        else if (slots.Length == 2 && names[0].SequenceEqual(["newworld_blacksmith"]) &&
+            names[1].SequenceEqual(["hammer"]))
+            set = new() { [0] = prefix + "_Body.dtx", [1] = prefix + "_Hammer.dtx" };
+        return slots.All(set.ContainsKey) && set.Values.All(exists) ? set : [];
     }
 
     private static string? MotionParent(string path)

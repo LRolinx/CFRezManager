@@ -195,6 +195,16 @@ internal static class Program
             parentOf(folder + "AI_M-motionless") != null)
             throw new Exception("Unexpected motion parent");
         Results.Add("Character motion parent\tfilename only\tfilename only\tpassed");
+        var npc = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
+            .GetMethod("NpcFamily", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, int[], ILookup<int, string>, Func<string, bool>, Dictionary<int, string>>>();
+        var merchant = new[] { "bdoy", "face_new", "peddlebox_up", "peddlebox_down" }
+            .Select((name, i) => (name, i)).ToLookup(x => Math.Min(x.i, 2), x => x.name);
+        if (npc("Shop", [0, 1, 2], merchant, _ => true)[2] != "ShopBox.dtx" ||
+            npc("Shop", [0, 1, 2], merchant, p => p != "ShopBox.dtx").Count != 0 ||
+            npc("Shop", [0], merchant, _ => true).Count != 0)
+            throw new Exception("Unexpected merchant texture set");
+        Results.Add("Merchant texture slots\tcomplete sets only\tcomplete sets only\tpassed");
         var socket = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
             .GetMethod("SocketTextureCandidates", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, Func<string, bool>, string[]>>();
