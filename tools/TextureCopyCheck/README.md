@@ -1,8 +1,8 @@
 # Texture copy checks
 
-[CF Rez Manager v1.3.0](../../README.en.md#v130-changes)
+[CF Rez Manager](../../README.en.md)
 
-The [model viewer](../../README.en.md#model-preview-controls) binds the first compatible motion library and starts playback automatically, updating vertex positions while retaining the existing mesh materials and UVs. Switching models resolves textures for the newly selected file.
+The [model viewer](../../README.en.md#features) binds the first compatible motion library and starts playback automatically, updating vertex positions while retaining the existing mesh materials and UVs. Switching models resolves textures for the newly selected file.
 
 The [Blender check](../CharacterArmCheck/README.md) verifies that exported images are packed and missing textures leave geometry importable.
 
