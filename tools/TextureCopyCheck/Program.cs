@@ -239,6 +239,18 @@ internal static class Program
             .CreateDelegate<Func<LithTechModelDocument, LithTechModelDocument?[], Dictionary<string, int>?>>();
         var torso = new LithTechMesh("Body", [new(0,0,0), new(1,0,0), new(0,1,0)], [0,1,2],
             [new(0,0), new(1,0), new(0,1)], TextureSlotIndices: [0], HasAuthoritativeTextureBindings: true);
+        var exactBody = config.GetMethod("ExactViewBody", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, IReadOnlyList<LithTechMesh>, Func<string, bool>, string?>>();
+        var surface = torso with { TextureSlotIndices = [2] };
+        const string inFolder = "Models/PLAYERVIEW/Group/PV-Test_BL";
+        if (exactBody(inFolder, [surface], p => p == shared) != shared ||
+            exactBody(inFolder, [surface], _ => true) != "ModelTextures/PLAYERVIEW/Group/PV-Test_BL.dtx" ||
+            exactBody(inFolder, [surface with { Name = "Fview-hand2" }], _ => true) != null ||
+            exactBody(inFolder, [surface with { TextureSlotIndices = [2, 3] }], _ => true) != null ||
+            exactBody(inFolder, [surface with { TextureCoordinates = null }], _ => true) != null ||
+            view("Models/PLAYERVIEW/PV_Test_GR", p => p.EndsWith("/PV_Test.dtx")) == null)
+            throw new Exception("Unexpected independent view body texture");
+        Results.Add("Independent body material\tlocal before shared\tlocal before shared\tpassed");
         var remap = config.GetMethod("RemapViewLimbs", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<IReadOnlyList<LithTechMesh>, IReadOnlySet<int>, Dictionary<string, int>?>>();
         var handMesh = torso with { Name = "Fview-hand2" };

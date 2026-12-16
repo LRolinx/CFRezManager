@@ -302,8 +302,9 @@ internal static partial class LithTechModelTextureConfigIndex
             bool verifiedForearm = limbSlots == null && namedHand && !namedArm && IsArmSlot(document, 1);
             bool namedPair = limbSlots != null || namedHand && (namedArm || verifiedForearm);
             bool externalView = path.StartsWith("Models/Ampoule/PV-", StringComparison.OrdinalIgnoreCase);
-            if ((externalView || path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase)) &&
-                (namedPair || arms.Any(a => a.Paths.ContainsKey(0) && a.Paths.ContainsKey(1))))
+            bool view = path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase);
+            bool paired = namedPair || arms.Any(a => a.Paths.ContainsKey(0) && a.Paths.ContainsKey(1));
+            if (view || externalView && paired)
             {
                 if (namedPair && arms.Length == 0 && skins.Any(IsHandArmPair) &&
                     skins.All(s => IsHandArmPair(s) || s.Paths.Keys.All(slot => slot > 1)))
@@ -335,12 +336,28 @@ internal static partial class LithTechModelTextureConfigIndex
                     arms = paletteArms;
                     inferred = arms.Length > 0;
                 }
-                if (limbSlots == null && skins.Length == 0 && missing.Contains(2) && !common.ContainsKey(2) &&
-                    !arms.Any(a => a.Paths.ContainsKey(2)) &&
-                    ViewBodyCandidate(index, externalView ? "Models/PLAYERVIEW/" + Path.GetFileName(path) : path, document) is { } candidate)
+                bool Free(int slot) => missing.Contains(slot) && !common.ContainsKey(slot) &&
+                    !skins.Any(s => s.Paths.ContainsKey(slot)) && !arms.Any(a => a.Paths.ContainsKey(slot));
+                if (view && Free(2) && (!slots.Contains(3) || Free(3)) &&
+                    WaveGoldMaterials(path, document.Meshes, index.ResourcePaths.Contains) is { } wave)
                 {
-                    skins = [new PreviewSkin(Path.GetFileName(candidate), new Dictionary<int, string> { [2] = candidate })];
-                    inferred = true;
+                    foreach (var pair in wave) common.Add(pair.Key, pair.Value);
+                }
+                if (view && Free(0) && Free(1) && Free(2) && Free(3) &&
+                    MechanicMaterials(path, document.Meshes, index.ResourcePaths.Contains) is { } mechanic)
+                    foreach (var pair in mechanic) common.Add(pair.Key, pair.Value);
+                if (Free(2) && (limbSlots == null || !document.Meshes.Any(m =>
+                    m.TextureSlotIndices is [2, ..] && limbSlots.ContainsKey(m.Name))) &&
+                    (paired && skins.Length == 0 && limbSlots == null
+                        ? ViewBodyCandidate(index, externalView ? "Models/PLAYERVIEW/" + Path.GetFileName(path) : path, document)
+                        : ExactViewBody(path, document.Meshes, index.ResourcePaths.Contains)) is { } candidate)
+                {
+                    if (skins.Length == 0)
+                    {
+                        skins = [new PreviewSkin(Path.GetFileName(candidate), new Dictionary<int, string> { [2] = candidate })];
+                        inferred = true;
+                    }
+                    else common.Add(2, candidate);
                 }
                 if (missing.Contains(3) && !common.ContainsKey(3) &&
                     !arms.Any(a => a.Paths.ContainsKey(3)) &&
@@ -463,6 +480,59 @@ internal static partial class LithTechModelTextureConfigIndex
         };
     }
 
+    private static string? ExactViewBody(string path, IReadOnlyList<LithTechMesh> meshes, Func<string, bool> exists)
+    {
+        // Nonstandard limb names do not change the body slot. Exclude shifted
+        // limbs and multi-stage meshes from this filename fallback.
+        var body = meshes.Where(m => m.TextureSlotIndices is [2, ..]).ToArray();
+        if (body.Length == 0 || body.Any(m => !m.HasAuthoritativeTextureBindings ||
+            m.TextureSlotIndices is not [2] || !m.HasTextureCoordinates || !string.IsNullOrWhiteSpace(m.TexturePath) ||
+            IsViewLimb(m.Name, 0) || IsViewLimb(m.Name, 1))) return null;
+        return ViewTextureCandidate(path, exists) ?? SharedViewTexture(path, exists);
+    }
+
+    private static Dictionary<int, string>? MechanicMaterials(string path, IReadOnlyList<LithTechMesh> meshes,
+        Func<string, bool> exists)
+    {
+        const string folder = "ModelTextures/PLAYERVIEW/Nano4Terminator/";
+        if (!StripViewSuffix(path).Equals("Models/PLAYERVIEW/Nano4Terminator/PV-MechanicWomanHero_XM214",
+                StringComparison.OrdinalIgnoreCase)) return null;
+        if (meshes.Count != 12 || meshes.Any(m => !m.HasAuthoritativeTextureBindings || !m.HasTextureCoordinates ||
+            !string.IsNullOrWhiteSpace(m.TexturePath) || m.TextureSlotIndices is not [_])) return null;
+        var names = meshes.ToLookup(m => m.TextureSlotIndices![0], m => m.Name);
+        if (!names[0].SequenceEqual(["V215_MechanicWomanHero_FPS_Hand"]) ||
+            !names[1].SequenceEqual(["V215_MechanicWomanHero_FPS_Arm"]) ||
+            !names[2].ToHashSet().SetEquals(Enumerable.Range(0, 8).Select(i => $"Piece_01_0{i}")) ||
+            !names[3].ToHashSet().SetEquals(["Piece_02_00", "Piece_02_01"])) return null;
+        var set = new Dictionary<int, string>
+        {
+            [0] = folder + "FVIEW_HAND_MechanicWomanHero.dtx",
+            [1] = folder + "FVIEW_ARM_MechanicWomanHero.dtx",
+            [2] = folder + "PV-MechanicWomanHero_XM214.dtx",
+            [3] = folder + "PV-MechanicWomanHero_XM21401.dtx"
+        };
+        return set.Values.All(exists) ? set : null;
+    }
+
+    private static Dictionary<int, string>? WaveGoldMaterials(string path, IReadOnlyList<LithTechMesh> meshes,
+        Func<string, bool> exists)
+    {
+        if (!StripViewSuffix(path).Equals("Models/PLAYERVIEW/PV-WAVE-Shock_Gold", StringComparison.OrdinalIgnoreCase))
+            return null;
+        const string body = "ModelTextures/Weapons/Shock/PV-Shock.dtx";
+        const string trim = "ModelTextures/Weapons/Shock/PV-WAVE-Gold-Shock.dtx";
+        var pieces = meshes.Where(m => m.TextureSlotIndices is [3, ..]).ToArray();
+        if (!exists(body) ||
+            meshes.Where(m => m.TextureSlotIndices is [2, ..]).ToArray() is not
+                [{ Name: "AI_WAVE_SHOCK", TextureSlotIndices: [2], HasTextureCoordinates: true, HasAuthoritativeTextureBindings: true }] ||
+            !pieces.All(m => m.TextureSlotIndices is [3] && m.HasTextureCoordinates && m.HasAuthoritativeTextureBindings && m.Name.Length > 6 &&
+                (m.Name.StartsWith("gold_L", StringComparison.OrdinalIgnoreCase) ||
+                 m.Name.StartsWith("gold_R", StringComparison.OrdinalIgnoreCase)) && m.Name[6..].All(char.IsAsciiDigit)))
+            return null;
+        if (pieces.Length == 0) return new() { [2] = body };
+        return exists(trim) ? new() { [2] = body, [3] = trim } : null;
+    }
+
     private static string? ViewBodyCandidate(TextureConfigIndex index, string path, LithTechModelDocument document)
     {
         if (ViewTextureCandidate(path, index.ResourcePaths.Contains) is { } direct) return direct;
@@ -509,8 +579,10 @@ internal static partial class LithTechModelTextureConfigIndex
 
     internal static string? ViewTextureCandidate(string path, Func<string, bool> exists)
     {
-        if (!path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase) ||
-            !Path.GetFileName(path).StartsWith("PV-", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase)) return null;
+        string file = Path.GetFileName(path);
+        if (!file.StartsWith("PV-", StringComparison.OrdinalIgnoreCase) &&
+            !file.StartsWith("PV_", StringComparison.OrdinalIgnoreCase)) return null;
         string stem = "ModelTextures/" + path["Models/".Length..];
         if (exists(stem + ".dtx")) return stem + ".dtx";
         var shared = StripViewSuffix(stem);
