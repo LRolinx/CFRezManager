@@ -907,6 +907,16 @@ internal static class LithTechModelTextureLoader
                 AddSuffixIndexCandidates(filesBySuffix, normalizedPath, item);
                 AddSuffixIndexCandidates(filesBySuffixCandidates, normalizedPath, item);
             }
+            else if (item.ArchiveFile is { } entry && item.FileExtension.Equals("dtx", StringComparison.OrdinalIgnoreCase))
+            {
+                // FXF also names map and UI textures. Require the full in-archive path.
+                string logical = NormalizeTexturePath(entry.FullPath);
+                if (logical.Contains('/'))
+                {
+                    AddUniqueIndexCandidate(filesBySuffix, logical, item);
+                    AddVersionFallbackCandidate(filesBySuffixCandidates, logical, item);
+                }
+            }
 
             if (isLikelyModelTexture)
             {

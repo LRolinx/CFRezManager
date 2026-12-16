@@ -127,6 +127,16 @@ internal static class Program
 
     private static void CheckEffectSlots()
     {
+        var match = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
+            .GetMethod("MatchEffectTexture", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, int[], Func<string, bool>, string?>>();
+        if (match("FX3/LTB/Smoke.ltb", [0], p => p == "FX3/Smoke.dtx") != "FX3/Smoke.dtx" ||
+            match("FX_MAP2/Fall.ltb", [0], _ => true) != "FX_MAP2/Fall.dtx" ||
+            match("FX/LTB/Test.ltb", [0], _ => true) != null ||
+            match("FX/Test.ltb", [0, 1], _ => true) != null ||
+            match("Models/Test.ltb", [0], _ => true) != null)
+            throw new Exception("Unexpected effect texture fallback");
+        Results.Add("FX single-slot fallback and ambiguity\tunique\tunique\tpassed");
         byte[] fields = Encoding.ASCII.GetBytes(string.Join('\0', "Model", "ltb|FX/Test.ltb", "Skin0", "dtx|FX/A.dtx",
             "Skin2", "dtx|FX/B.dtx", "Model", "ltb|FX/Test.ltb", "SpriteSkin1", "spr|FX/Smoke.spr"));
         var payload = new byte[8 + fields.Length];

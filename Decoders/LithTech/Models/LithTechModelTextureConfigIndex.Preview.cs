@@ -27,10 +27,15 @@ internal static partial class LithTechModelTextureConfigIndex
             if (!IsKnownModelPathRoot(path))
             {
                 string key = NormalizeKey(reference);
-                int start = new[] { "/FX/", "/FX2/", "/FX_MAP/" }
+                int start = new[] { "/FX/", "/FX2/", "/FX3/", "/FX_MAP/", "/FX_MAP2/" }
                     .Max(folder => key.LastIndexOf(folder, StringComparison.OrdinalIgnoreCase));
                 if (start >= 0) key = key[(start + 1)..];
-                if (!effects.Value.TryGetValue(key, out var sets)) return new([], [], []);
+                if (!effects.Value.TryGetValue(key, out var sets))
+                {
+                    // Only infer a single diffuse slot for models absent from the FX catalog.
+                    var candidate = MatchEffectTexture(key, slots, index.ResourcePaths.Contains);
+                    return candidate == null ? new([], [], []) : new([], [new PreviewSkin(Path.GetFileName(candidate), new Dictionary<int, string> { [0] = candidate })], []);
+                }
                 var variants = DistinctSkins(sets.Select(set => set.Where(pair => slots.Contains(pair.Key))
                     .ToDictionary(pair => pair.Key, pair => pair.Value)), Path.GetFileNameWithoutExtension(key));
                 return new([], variants, []);
@@ -65,6 +70,22 @@ internal static partial class LithTechModelTextureConfigIndex
             var arms = ArmChoices(dictionary, path, missing.Except(skins.SelectMany(s => s.Paths.Keys)).Except(common.Keys).ToArray(), document);
             return new(common, skins, arms);
         };
+    }
+
+    internal static string? MatchEffectTexture(string key, int[] slots, Func<string, bool> exists)
+    {
+        if (slots is not [0] || !key.EndsWith(".ltb", StringComparison.OrdinalIgnoreCase)) return null;
+        var parts = key.Split('/');
+        if (parts.Length < 2 || !new[] { "FX", "FX2", "FX3", "FX_MAP", "FX_MAP2" }
+            .Contains(parts[0], StringComparer.OrdinalIgnoreCase)) return null;
+        string sibling = Path.ChangeExtension(key, ".dtx");
+        string? match = exists(sibling) ? sibling : null;
+        if (parts.Length == 3 && parts[1].Equals("LTB", StringComparison.OrdinalIgnoreCase))
+        {
+            string parent = parts[0] + "/" + Path.GetFileName(sibling);
+            if (exists(parent)) return match == null ? parent : null;
+        }
+        return match;
     }
 
     private static Dictionary<string, List<Dictionary<int, string>>> EffectTextures(TextureConfigIndex index)

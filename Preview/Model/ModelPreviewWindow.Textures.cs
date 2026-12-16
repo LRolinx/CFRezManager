@@ -28,7 +28,7 @@ public partial class ModelPreviewWindow
             if (dir.Name.Equals("ArmModel", StringComparison.OrdinalIgnoreCase) &&
                 dir.Parent.Name.Equals("PLAYERVIEW", StringComparison.OrdinalIgnoreCase) &&
                 dir.Parent.Parent?.Name.Equals("Models", StringComparison.OrdinalIgnoreCase) == true) continue;
-            if (!new[] { "Models", "ArmModel", "UCC", "FX", "FX2", "FX_MAP" }
+            if (!new[] { "Models", "ArmModel", "UCC", "FX", "FX2", "FX3", "FX_MAP", "FX_MAP2" }
                 .Contains(dir.Name, StringComparer.OrdinalIgnoreCase)) continue;
             if (dir.Parent.Parent == null) return;
             _textureIndex = new PreviewTextureIndex(dir.Parent.FullName);
@@ -136,6 +136,30 @@ public partial class ModelPreviewWindow
     private sealed class PreviewTextureIndex(string folder)
     {
         private readonly SemaphoreSlim _gate = new(1);
+        // Accessed under _gate. Keep only frozen images from this resource tree.
+        private readonly Dictionary<string, ImageSource> _recent = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Queue<(string Key, long Bytes)> _order = new();
+        private long _bytes;
+
+        private ImageSource? ReadCached(string key, Func<string, ImageSource?> resolve)
+        {
+            const long budget = 64L * 1024 * 1024;
+            if (_recent.TryGetValue(key, out var hit)) return hit;
+            var image = resolve(key);
+            if (image is not System.Windows.Media.Imaging.BitmapSource { IsFrozen: true } bitmap) return image;
+            long size = (long)bitmap.PixelWidth * bitmap.PixelHeight * Math.Max(4, (bitmap.Format.BitsPerPixel + 7) / 8);
+            if (size <= 0 || size > budget) return image;
+            while (_bytes + size > budget || _order.Count >= 256)
+            {
+                var oldest = _order.Dequeue();
+                _recent.Remove(oldest.Key);
+                _bytes -= oldest.Bytes;
+            }
+            _recent.Add(key, image);
+            _order.Enqueue((key, size));
+            _bytes += size;
+            return image;
+        }
         private ExplorerItem? _root;
         private Func<string, int[], LithTechModelDocument, PreviewMaterials>? _slot;
 
@@ -174,6 +198,7 @@ public partial class ModelPreviewWindow
                 plan ??= new([], [], []);
                 token.ThrowIfCancellationRequested();
                 if (lookup == null) return (plan, images);
+                ImageSource? Read(string key) => ReadCached(key, lookup);
                 var bindings = new Dictionary<int, string>(plan.Base);
                 foreach (var choice in new[] { plan.Skins.ElementAtOrDefault(skin), plan.Arms.ElementAtOrDefault(arms) })
                     if (choice != null)
@@ -183,7 +208,7 @@ public partial class ModelPreviewWindow
                 var sources = new Dictionary<string, Dictionary<int, string>>(StringComparer.OrdinalIgnoreCase);
                 foreach (var (slot, reference) in bindings)
                 {
-                    if (lookup(reference) != null) continue;
+                    if (Read(reference) != null) continue;
                     foreach (var file in LithTechModelTextureLoader.PreviewCopies(_root, reference))
                     {
                         string label = Path.GetRelativePath(folder, file.SourcePath);
@@ -201,10 +226,10 @@ public partial class ModelPreviewWindow
                     token.ThrowIfCancellationRequested();
                     var mesh = meshes[i];
                     if (!string.IsNullOrWhiteSpace(mesh.TexturePath))
-                        images[i] = lookup(mesh.TexturePath);
+                        images[i] = Read(mesh.TexturePath);
                     if (images[i] == null && mesh.TextureSlotIndices is { Count: > 0 } stages &&
                         bindings.TryGetValue(stages[0], out var reference))
-                        images[i] = lookup(reference);
+                        images[i] = Read(reference);
                 }
                 return (plan, images);
             }
