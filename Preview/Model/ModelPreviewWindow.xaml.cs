@@ -68,6 +68,10 @@ public partial class ModelPreviewWindow : Window
             _pendingTextures);
 
         _textureLoad?.Cancel();
+        SkinButton.Visibility = Visibility.Collapsed;
+        SkinButton.ContextMenu = null;
+        _materials = null;
+        _skinIndex = _armIndex = _sourceIndex = 0;
         _version++;
         Pause();
         _playbackReady = false;

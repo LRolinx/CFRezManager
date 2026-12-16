@@ -2,7 +2,7 @@
 
 [CF Rez Manager](../../README.en.md)
 
-The [model viewer](../../README.en.md#features) binds the first compatible motion library and starts playback automatically, updating vertex positions while retaining the existing mesh materials and UVs. LTB previews use the global texture resolver for cross-archive lookups. Unresolved slots retain their solid material.
+The [model viewer](../../README.en.md#features) binds the first compatible motion library and starts playback automatically, updating vertex positions while retaining the existing mesh materials and UVs. LTB previews use the global texture resolver for cross-archive lookups. The checks exercise explicit archive selection, ambiguous export fallback and sparse FXF skin slots. Sprite materials use a still frame. Unresolved slots retain their solid material.
 
 The [Blender check](../CharacterArmCheck/README.md) verifies that exported images are packed and missing textures leave geometry importable.
 

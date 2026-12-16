@@ -2,7 +2,7 @@
 
 [CF Rez Manager](../../README.en.md)
 
-The [model viewer](../../README.en.md#features) automatically plays supported skeletal tracks and selects the first compatible declared motion file in path order. Switching models starts a fresh library search and cancels pending texture updates for the previous model. A shared root name alone does not establish compatibility.
+The [model viewer](../../README.en.md#features) automatically plays supported skeletal tracks and selects the first compatible declared motion file in path order. Switching models starts a fresh library search and cancels pending texture updates for the previous model. The preview caches parsed tables per resource root. A shared root name alone does not establish compatibility.
 
 The [Blender import](../../README.en.md#import-into-blender) uses the same channel encodings as this audit. Node blend masks in weight-sets.tsv are separate from vertex weights. The Blender bridge only links explicitly selected child libraries.
 

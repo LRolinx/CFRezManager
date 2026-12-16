@@ -8,7 +8,7 @@ using System.Windows.Media;
 
 namespace CFRezManager;
 
-internal static class LithTechModelTextureConfigIndex
+internal static partial class LithTechModelTextureConfigIndex
 {
     private sealed record VerifiedCftMotionTextureAlias(
         string ParentModelPath,
@@ -317,27 +317,6 @@ internal static class LithTechModelTextureConfigIndex
                 index.TexturePathsByBaseName);
             cache[cacheKey] = result;
             return result;
-        };
-    }
-
-    internal static Func<string, int, string?> CreatePreviewSlotResolver(ExplorerItem root)
-    {
-        // A missing preview slot must not trigger the exporter's full catalog scan.
-        var index = BuildIndex(root) with { PreviewOnly = true };
-        return (reference, slot) =>
-        {
-            string path = NormalizeModelResourcePath(reference);
-            if (!IsKnownModelPathRoot(path) || slot is < 0 or > MaxTextureSlotIndex) return null;
-            var dictionary = GetModelTextureSlotDictionary(index, path);
-            if (dictionary.ByModelPath.TryGetValue(path, out var direct) && direct.TryGetValue(slot, out var texture))
-                return texture;
-            if (dictionary.WeaponPreviewVariantByModelPath.TryGetValue(path, out var variant) && variant.TryGetValue(slot, out texture))
-                return texture;
-            var inferred = ResolveInferredModelTextureSlot(index, path, slot);
-            if (inferred.Count > 0) return inferred.Count == 1 ? inferred[0] : null;
-            if (dictionary.MotionParentSlotByModelPath.TryGetValue(path, out var parent) && parent.TryGetValue(slot, out texture))
-                return texture;
-            return ResolveMeshNameDerivedModelTextureSlot(index, path, slot).SingleOrDefault();
         };
     }
 
@@ -4115,6 +4094,44 @@ internal static class LithTechModelTextureConfigIndex
                mesh.MaterialHints?.Any(hint => NormalizeLooseKey(hint).Contains(normalizedComponent, StringComparison.Ordinal)) == true;
     }
 
+    private static IReadOnlyList<CftModelTextureMapping> ReadCftMappings(ExplorerItem item, TextureConfigIndex? preview)
+    {
+        if (preview != null && preview.PreviewCft.TryGetValue(item, out var cached)) return cached;
+        var data = TryReadItemBytes(item, MaxCftBytes);
+        var rows = data == null ? Array.Empty<CftModelTextureMapping>() : CftModelTextureMappingDecoder.Extract(data);
+        if (preview != null) preview.PreviewCft[item] = rows;
+        return rows;
+    }
+
+    private static Dictionary<string, IReadOnlyList<CrossFireLtcModelTextureMapping>> ReadLtcMappings(
+        IReadOnlyList<ExplorerItem> items, bool parallel)
+    {
+        // Preserve the first physical copy and insertion order even when decoding in parallel.
+        var unique = new Dictionary<string, ExplorerItem>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items)
+        {
+            string key = item.ArchiveFile?.Md5 is { Length: > 0 } hash
+                ? "md5:" + hash : NormalizeKey(item.OutputRelativePath);
+            unique.TryAdd(key, item);
+        }
+
+        var files = unique.ToArray();
+        var rows = new IReadOnlyList<CrossFireLtcModelTextureMapping>[files.Length];
+        void Decode(int i)
+        {
+            var bytes = TryReadItemBytes(files[i].Value, MaxLtcBytes);
+            rows[i] = bytes != null && CrossFireLtcDecoder.TryDecodeNativeText(bytes, out var doc, out _) && doc != null
+                ? CrossFireLtcModelTextureMappingDecoder.Extract(doc.Text) : [];
+        }
+        if (parallel)
+            Parallel.For(0, files.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 4) }, Decode);
+        else
+            for (int i = 0; i < files.Length; i++) Decode(i);
+        var result = new Dictionary<string, IReadOnlyList<CrossFireLtcModelTextureMapping>>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < files.Length; i++) result.Add(files[i].Key, rows[i]);
+        return result;
+    }
+
     private static ModelTextureSlotDictionary BuildModelTextureSlotDictionary(
         IReadOnlyList<TextureConfigItem> configItems,
         IReadOnlyList<ExplorerItem> resourceItems,
@@ -4124,7 +4141,8 @@ internal static class LithTechModelTextureConfigIndex
         IReadOnlySet<string> resourcePaths,
         IReadOnlyDictionary<string, IReadOnlyList<string>> modelPathsByBaseName,
         IReadOnlyDictionary<string, IReadOnlyList<string>> texturePathsByBaseName,
-        IReadOnlySet<string>? modelScopePaths = null)
+        IReadOnlySet<string>? modelScopePaths = null,
+        TextureConfigIndex? preview = null)
     {
         IReadOnlyList<ExplorerItem> scopedModelResourceItems = modelScopePaths is null
             ? modelResourceItems
@@ -4220,13 +4238,7 @@ internal static class LithTechModelTextureConfigIndex
         foreach (TextureConfigItem configItem in configItems.Where(configItem =>
                      string.Equals(Path.GetExtension(configItem.Path), ".cft", StringComparison.OrdinalIgnoreCase)))
         {
-            byte[]? cftData = TryReadItemBytes(configItem.Item, MaxCftBytes);
-            if (cftData is null)
-            {
-                continue;
-            }
-
-            IEnumerable<CftModelTextureMapping> cftMappings = CftModelTextureMappingDecoder.Extract(cftData)
+            IEnumerable<CftModelTextureMapping> cftMappings = ReadCftMappings(configItem.Item, preview)
                 .SelectMany(mapping => ExpandVerifiedCftDeclaredModelPathAlias(
                     configItem.Path,
                     mapping,
@@ -4975,28 +4987,7 @@ internal static class LithTechModelTextureConfigIndex
             }
         }
 
-        var ltcMappingCache = new Dictionary<string, IReadOnlyList<CrossFireLtcModelTextureMapping>>(StringComparer.OrdinalIgnoreCase);
-        foreach (ExplorerItem ltcItem in ltcItems)
-        {
-            string cacheKey = ltcItem.ArchiveFile?.Md5 is { Length: > 0 } archiveHash
-                ? "md5:" + archiveHash
-                : NormalizeKey(ltcItem.OutputRelativePath);
-            if (ltcMappingCache.ContainsKey(cacheKey))
-            {
-                continue;
-            }
-
-            byte[]? ltcData = TryReadItemBytes(ltcItem, MaxLtcBytes);
-            IReadOnlyList<CrossFireLtcModelTextureMapping> mappings = ltcData is not null &&
-                       CrossFireLtcDecoder.TryDecodeNativeText(
-                           ltcData,
-                           out CrossFireLtcTextDocument? ltcDocument,
-                           out _) &&
-                       ltcDocument is not null
-                ? CrossFireLtcModelTextureMappingDecoder.Extract(ltcDocument.Text)
-                : [];
-            ltcMappingCache[cacheKey] = mappings;
-        }
+        var ltcMappingCache = preview?.PreviewLtc?.GetAwaiter().GetResult() ?? ReadLtcMappings(ltcItems, parallel: false);
 
         var ltcWeaponIndexIds = new HashSet<uint>();
         foreach (CrossFireLtcModelTextureMapping mapping in ltcMappingCache.Values.SelectMany(mappings => mappings))
@@ -5039,19 +5030,7 @@ internal static class LithTechModelTextureConfigIndex
             string cacheKey = ltcItem.ArchiveFile?.Md5 is { Length: > 0 } archiveHash
                 ? "md5:" + archiveHash
                 : NormalizeKey(ltcItem.OutputRelativePath);
-            if (!ltcMappingCache.TryGetValue(cacheKey, out IReadOnlyList<CrossFireLtcModelTextureMapping>? mappings))
-            {
-                byte[]? ltcData = TryReadItemBytes(ltcItem, MaxLtcBytes);
-                mappings = ltcData is not null &&
-                           CrossFireLtcDecoder.TryDecodeNativeText(
-                               ltcData,
-                               out CrossFireLtcTextDocument? ltcDocument,
-                               out _) &&
-                           ltcDocument is not null
-                    ? CrossFireLtcModelTextureMappingDecoder.Extract(ltcDocument.Text)
-                    : [];
-                ltcMappingCache[cacheKey] = mappings;
-            }
+            var mappings = ltcMappingCache[cacheKey];
 
             if (!weaponIdentityContextAliasesByLtc.TryGetValue(cacheKey, out IReadOnlyDictionary<string, IReadOnlyList<string>>? weaponIdentityContextAliases))
             {
@@ -11335,7 +11314,8 @@ internal static class LithTechModelTextureConfigIndex
                 index.ResourcePaths,
                 index.ModelPathsByBaseName,
                 index.TexturePathsByBaseName,
-                modelScopePaths);
+                modelScopePaths,
+                index.PreviewOnly ? index : null);
             if (!index.PreviewOnly && !HasScopedModelTextureSlotEvidence(scoped, modelPath))
             {
                 return GetModelTextureSlotDictionary(index);
@@ -11383,13 +11363,7 @@ internal static class LithTechModelTextureConfigIndex
                 continue;
             }
 
-            byte[]? cftData = TryReadItemBytes(configItem.Item, MaxCftBytes);
-            if (cftData is null)
-            {
-                continue;
-            }
-
-            foreach (CftModelTextureMapping mapping in CftModelTextureMappingDecoder.Extract(cftData))
+            foreach (var mapping in ReadCftMappings(configItem.Item, index.PreviewOnly ? index : null))
             {
                 if (!mapping.HasTypedRowContext)
                 {
@@ -11435,6 +11409,8 @@ internal static class LithTechModelTextureConfigIndex
             }
         }
 
+        if (index.PreviewOnly && PreviewBasePath(targetModelPath) is { } basePath)
+            scopedModelPaths.Add(basePath);
         AddPlayerViewTextureModelScopePaths(scopedModelPaths, index.ModelResourceItems);
         return scopedModelPaths;
     }
@@ -13098,6 +13074,8 @@ internal static class LithTechModelTextureConfigIndex
         public object ModelTextureSlotDictionarySync { get; } = new();
         public bool ModelTextureSlotDictionaryBuilt { get; set; }
         public bool PreviewOnly { get; init; }
+        public Task<Dictionary<string, IReadOnlyList<CrossFireLtcModelTextureMapping>>>? PreviewLtc { get; set; }
+        public Dictionary<ExplorerItem, IReadOnlyList<CftModelTextureMapping>> PreviewCft { get; } = new();
         public ModelTextureSlotDictionary? ModelTextureSlotDictionary { get; set; }
         public Dictionary<string, ModelTextureSlotDictionary> ScopedModelTextureSlotDictionaries { get; } =
             new(StringComparer.OrdinalIgnoreCase);

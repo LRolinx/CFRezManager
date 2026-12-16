@@ -102,6 +102,15 @@ internal static class Program
         ExplorerItem forgedA = Copy("forged-a", original, false), forgedB = Copy("forged-b", other, false);
         forgedB.ArchiveFile = WithMd5(forgedB.ArchiveFile!, forgedA.ArchiveFile!.Md5);
         Check("equal index MD5, different actual pixels", [forgedA, forgedB], false);
+        var previewRoot = Root([forgedA, forgedB]);
+        var resolvePreview = Resolver(previewRoot);
+        var copies = (IReadOnlyList<ExplorerItem>)Loader.GetMethod("PreviewCopies", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [previewRoot, Logical])!;
+        if (copies.Count != 2) throw new Exception("Missing physical preview choices");
+        Expect("first explicit preview copy", resolvePreview(copies[0].OutputRelativePath), PixelHash(original));
+        Expect("second explicit preview copy", resolvePreview(copies[1].OutputRelativePath), PixelHash(other));
+        Expect("preview selection does not resolve export conflict", resolvePreview(Logical), null);
+        CheckEffectSlots();
 
         ExplorerItem conflictA = Copy("alternate-a", original, false), conflictB = Copy("alternate-b", other, false);
         var alternate = Copy("alternate-format", original, false, "ModelTextures/CopyCheck/Shared.bmp");
@@ -114,6 +123,24 @@ internal static class Program
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
         File.WriteAllLines(output, Results, new UTF8Encoding(false));
         Console.WriteLine($"PASS {Results.Count - 1} texture-copy cases");
+    }
+
+    private static void CheckEffectSlots()
+    {
+        byte[] fields = Encoding.ASCII.GetBytes(string.Join('\0', "Model", "ltb|FX/Test.ltb", "Skin0", "dtx|FX/A.dtx",
+            "Skin2", "dtx|FX/B.dtx", "Model", "ltb|FX/Test.ltb", "SpriteSkin1", "spr|FX/Smoke.spr"));
+        var payload = new byte[8 + fields.Length];
+        BinaryPrimitives.WriteInt32LittleEndian(payload, 2);
+        fields.CopyTo(payload, 8);
+        var decoder = typeof(ExplorerItem).Assembly.GetType("CFRezManager.CrossFireClientFxFxfDecoder")!;
+        object?[] args = [payload, null, null];
+        if (!(bool)decoder.GetMethod("TryDecode")!.Invoke(null, args)!) throw new Exception(args[2]?.ToString());
+        var catalog = args[1]!;
+        var mapping = ((IEnumerable<object>)catalog.GetType().GetProperty("Mappings")!.GetValue(catalog)!).Single();
+        var sets = (IReadOnlyList<Dictionary<int, string>>)mapping.GetType().GetProperty("SkinSets")!.GetValue(mapping)!;
+        if (sets.Count != 2 || sets[0].Count != 2 || sets[0][0] != "FX/A.dtx" || sets[0][2] != "FX/B.dtx" ||
+            sets[1].Count != 1 || sets[1][1] != "FX/Smoke.spr") throw new Exception("FXF skin sets were mixed or renumbered");
+        Results.Add("FXF sparse slots and sprite variants\t0,2/1\t0,2/1\tpassed");
     }
 
     private static RezFileNode WithMd5(RezFileNode file, string md5) => new(file.Name, file.FullPath, file.Extension, file.DataOffset, file.Size, file.Time, file.Id, md5);

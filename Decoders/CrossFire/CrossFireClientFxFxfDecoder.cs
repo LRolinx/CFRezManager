@@ -9,7 +9,10 @@ internal sealed record CrossFireClientFxFxfModelTextureMapping(
     IReadOnlyList<string> TextureReferences,
     IReadOnlyList<string> AuxiliaryTextureReferences,
     IReadOnlyList<string> RenderStyleReferences,
-    IReadOnlyList<string> SpriteReferences);
+    IReadOnlyList<string> SpriteReferences)
+{
+    public IReadOnlyList<Dictionary<int, string>> SkinSets { get; init; } = [];
+}
 
 internal sealed record CrossFireClientFxFxfCatalog(
     int DeclaredEntryCount,
@@ -95,7 +98,10 @@ internal static class CrossFireClientFxFxfDecoder
                     pair.Value.Textures.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
                     pair.Value.AuxiliaryTextures.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
                     pair.Value.RenderStyles.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
-                    pair.Value.Sprites.Order(StringComparer.OrdinalIgnoreCase).ToArray()))
+                    pair.Value.Sprites.Order(StringComparer.OrdinalIgnoreCase).ToArray())
+                {
+                    SkinSets = pair.Value.SkinSets.Where(set => set.Count != 0).ToArray()
+                })
                 .OrderBy(mapping => mapping.ModelReference, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             catalog = new CrossFireClientFxFxfCatalog(
@@ -191,6 +197,8 @@ internal static class CrossFireClientFxFxfDecoder
         }
 
         state.PendingProperty = ReadPropertyKind(run);
+        int prefix = state.PendingProperty switch { PropertyKind.Skin => 4, PropertyKind.SpriteSkin => 10, _ => 0 };
+        state.PendingSkinSlot = prefix > 0 && run.Length > prefix && int.TryParse(run[prefix..], out int slot) ? slot : 0;
         state.PendingOffset = runOffset;
     }
 
@@ -259,6 +267,7 @@ internal static class CrossFireClientFxFxfDecoder
         string fileExtension = Path.GetExtension(path);
         if (property == PropertyKind.Model)
         {
+            state.CurrentSkins = null;
             state.CurrentModel = extension.Equals("ltb", StringComparison.OrdinalIgnoreCase) &&
                                  fileExtension.Equals(".ltb", StringComparison.OrdinalIgnoreCase) &&
                                  !path.Equals("...", StringComparison.Ordinal)
@@ -278,6 +287,20 @@ internal static class CrossFireClientFxFxfDecoder
             return;
         }
 
+        if (property is PropertyKind.Skin or PropertyKind.SpriteSkin &&
+            (TextureExtensions.Contains(fileExtension) ||
+             property == PropertyKind.SpriteSkin && fileExtension.Equals(".spr", StringComparison.OrdinalIgnoreCase)) &&
+            extension.Equals(fileExtension.TrimStart('.'), StringComparison.OrdinalIgnoreCase))
+        {
+            // Numbering is local to one effect. Preserve gaps and keep repeated
+            // model declarations separate so their texture sets never mix.
+            if (state.CurrentSkins == null || state.CurrentSkins.ContainsKey(state.PendingSkinSlot))
+            {
+                state.CurrentSkins = [];
+                mapping.SkinSets.Add(state.CurrentSkins);
+            }
+            state.CurrentSkins[state.PendingSkinSlot] = NormalizePath(path);
+        }
         if (property == PropertyKind.Skin &&
             TextureExtensions.Contains(fileExtension) && extension.Equals(fileExtension.TrimStart('.'), StringComparison.OrdinalIgnoreCase))
         {
@@ -340,6 +363,8 @@ internal static class CrossFireClientFxFxfDecoder
         public PropertyKind PendingProperty { get; set; }
         public long PendingOffset { get; set; }
         public string? CurrentModel { get; set; }
+        public int PendingSkinSlot { get; set; }
+        public Dictionary<int, string>? CurrentSkins { get; set; }
         public int ModelFieldCount { get; set; }
         public int SkinFieldCount { get; set; }
         public int SpriteSkinFieldCount { get; set; }
@@ -349,6 +374,7 @@ internal static class CrossFireClientFxFxfDecoder
 
     private sealed class MappingBuilder
     {
+        public List<Dictionary<int, string>> SkinSets { get; } = [];
         public HashSet<string> Textures { get; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> AuxiliaryTextures { get; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> RenderStyles { get; } = new(StringComparer.OrdinalIgnoreCase);

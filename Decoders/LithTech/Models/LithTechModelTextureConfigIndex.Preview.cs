@@ -1,0 +1,389 @@
+using System.IO;
+
+namespace CFRezManager;
+
+internal sealed record PreviewSkin(string Label, IReadOnlyDictionary<int, string> Paths);
+internal sealed record PreviewMaterials(Dictionary<int, string> Base, PreviewSkin[] Skins, PreviewSkin[] Arms)
+{
+    public PreviewSkin[] Sources { get; init; } = [];
+}
+
+internal static partial class LithTechModelTextureConfigIndex
+{
+    internal static Func<string, int[], LithTechModelDocument, PreviewMaterials> CreatePreviewSlotResolver(ExplorerItem root)
+    {
+        // Isolate preview caches from full export, which can expand unscoped mappings.
+        var index = BuildIndex(root) with { PreviewOnly = true };
+        var effects = new Lazy<Dictionary<string, List<Dictionary<int, string>>>>(() => EffectTextures(index));
+
+        var characters = new Lazy<ILookup<string, CftModelTextureMapping>>(() => index.AllItems
+            .Where(file => Path.GetFileName(file.Path).Equals("CharacterType.cft", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(file => ReadCftMappings(file.Item, index))
+            .Where(row => row.HasTypedRowContext)
+            .ToLookup(row => NormalizeModelResourcePath(row.ModelReference), StringComparer.OrdinalIgnoreCase));
+        return (reference, slots, document) =>
+        {
+            string path = NormalizeModelResourcePath(reference);
+            if (!IsKnownModelPathRoot(path))
+            {
+                string key = NormalizeKey(reference);
+                int start = new[] { "/FX/", "/FX2/", "/FX_MAP/" }
+                    .Max(folder => key.LastIndexOf(folder, StringComparison.OrdinalIgnoreCase));
+                if (start >= 0) key = key[(start + 1)..];
+                if (!effects.Value.TryGetValue(key, out var sets)) return new([], [], []);
+                var variants = DistinctSkins(sets.Select(set => set.Where(pair => slots.Contains(pair.Key))
+                    .ToDictionary(pair => pair.Key, pair => pair.Value)), Path.GetFileNameWithoutExtension(key));
+                return new([], variants, []);
+            }
+            if (path.StartsWith("UCC/ModelAssets/", StringComparison.OrdinalIgnoreCase))
+            {
+                var ucc = UccTextures(index, path, document);
+                if (slots.All(ucc.ContainsKey)) return new(ucc, [], []);
+            }
+            if (path.StartsWith("ArmModel/", StringComparison.OrdinalIgnoreCase) &&
+                CharacterArmSkins(index, characters.Value[path], path, slots, document) is { Length: > 0 } choices)
+                return new([], choices, []);
+            if (path.StartsWith("Models/Character/", StringComparison.OrdinalIgnoreCase) &&
+                CharacterBodySkins(index, characters.Value[path], path, slots, document) is { Length: > 0 } bodies)
+                return new([], bodies, []);
+            index.PreviewLtc ??= Task.Run(() => ReadLtcMappings(index.LtcItems, parallel: true));
+            var dictionary = GetModelTextureSlotDictionary(index, path);
+            var common = new Dictionary<int, string>();
+            foreach (int slot in slots)
+            {
+                if (slot is < 0 or > MaxTextureSlotIndex) continue;
+                string? texture = ResolveBaseSlot(index, dictionary, path, slot);
+                if (!string.IsNullOrWhiteSpace(texture)) common.Add(slot, texture);
+            }
+            if (path.StartsWith("UCC/ModelAssets/", StringComparison.OrdinalIgnoreCase))
+                foreach (var pair in UccTextures(index, path, document)) common.TryAdd(pair.Key, pair.Value);
+
+            int[] missing = slots.Where(s => !common.ContainsKey(s)).ToArray();
+            if (missing.Length == 0) return new(common, [], []);
+            var skins = SkinChoices(dictionary, path, missing);
+            AddMatchingBaseSlots(index, dictionary, path, document, missing, skins, common);
+            var arms = ArmChoices(dictionary, path, missing.Except(skins.SelectMany(s => s.Paths.Keys)).Except(common.Keys).ToArray(), document);
+            return new(common, skins, arms);
+        };
+    }
+
+    private static Dictionary<string, List<Dictionary<int, string>>> EffectTextures(TextureConfigIndex index)
+    {
+        var result = new Dictionary<string, List<Dictionary<int, string>>>(StringComparer.OrdinalIgnoreCase);
+        var sprites = index.ResourceItems.Where(item => item.FileExtension.Equals("spr", StringComparison.OrdinalIgnoreCase))
+            .ToLookup(item => NormalizeKey(item.ArchiveFile?.FullPath ?? item.OutputRelativePath), StringComparer.OrdinalIgnoreCase);
+        var frames = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        string? FirstFrame(string path)
+        {
+            if (frames.TryGetValue(path, out var cached)) return cached;
+            string? match = null;
+            foreach (var file in sprites[path])
+            {
+                var bytes = TryReadItemBytes(file, 8 * 1024 * 1024);
+                if (bytes == null || !LithTechSpriteDecoder.TryDecode(bytes, file.Name, out var sprite, out _) || sprite == null)
+                    return frames[path] = null;
+                var frame = sprite.FramePaths.Select(NormalizeKey).FirstOrDefault(index.ResourcePaths.Contains);
+                if (frame == null || match != null && !match.Equals(frame, StringComparison.OrdinalIgnoreCase))
+                    return frames[path] = null;
+                match = frame;
+            }
+            return frames[path] = match;
+        }
+        foreach (var item in index.ClientFxFxfItems)
+        {
+            var bytes = TryReadItemBytes(item, 16 * 1024 * 1024);
+            if (bytes == null || !CrossFireClientFxFxfDecoder.TryDecode(bytes, out var catalog, out _) || catalog == null)
+                continue;
+            foreach (var mapping in catalog.Mappings)
+            {
+                if (!result.TryGetValue(mapping.ModelReference, out var choices))
+                    result[mapping.ModelReference] = choices = [];
+                foreach (var set in mapping.SkinSets)
+                {
+                    var existing = new Dictionary<int, string>();
+                    foreach (var (slot, texture) in set)
+                    {
+                        string? resource = texture.EndsWith(".spr", StringComparison.OrdinalIgnoreCase)
+                            ? FirstFrame(texture) : texture;
+                        if (resource != null && index.ResourcePaths.Contains(resource)) existing.Add(slot, resource);
+                    }
+                    if (existing.Count != 0) choices.Add(existing);
+                }
+            }
+        }
+        return result;
+    }
+
+    private static Dictionary<int, string> UccTextures(TextureConfigIndex index, string path, LithTechModelDocument document)
+    {
+        string? Unique(string name, string directory)
+        {
+            if (!index.TexturePathsByBaseName.TryGetValue(GetTextureBaseNameKey(name, ".dtx"), out var paths)) return null;
+            var matches = paths.Where(p => p.StartsWith("UCC/ModelAssets/UCC_Textures/" + directory + "/",
+                StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            return matches.Length == 1 ? matches[0] : null;
+        }
+        var result = new Dictionary<int, string>();
+        foreach (var group in document.Meshes.Where(m => m.TextureSlotIndices is { Count: > 0 })
+            .GroupBy(m => m.TextureSlotIndices![0]))
+        {
+            var references = group.Select(m => LithTechModelMeshTextureResolver.ResolveUccModelMeshTexturePath(
+                path + ".ltb", m.Name, name => Unique(name, "Model"), name => Unique(name, "Object")))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (references.Length == 1 && references[0] is { } reference) result.Add(group.Key, reference);
+        }
+        return result;
+    }
+
+    // CharacterType declares both the model and the two texture fields on the same row.
+    // Use the actual displayed mesh layout, without decoding unrelated model families.
+    private static PreviewSkin[] CharacterArmSkins(TextureConfigIndex index, IEnumerable<CftModelTextureMapping> rows, string path,
+        int[] slots, LithTechModelDocument document)
+    {
+        var roles = CftPlayerViewRoleSlotResolver.Resolve([document], true, true);
+        if (roles.HandSlots.Count == 0 || roles.ArmSlots.Count == 0) return [];
+        var choices = new List<Dictionary<int, string>>();
+        foreach (var row in rows)
+        {
+            var set = new Dictionary<int, string>();
+            bool conflict = false;
+            foreach (var texture in row.TextureReferences)
+            {
+                if (!CftPlayerViewRoleSlotResolver.TryGetTextureRole(texture.Column, out var role) ||
+                    !CftPlayerViewRoleSlotResolver.TryGetTextureSide(texture.Column, out var side) ||
+                    !row.ModelColumn.TrimStart('_').StartsWith(side, StringComparison.OrdinalIgnoreCase)) continue;
+                string? reference = ResolveExistingTextureReference(texture.Path, index.ResourcePaths, index.TexturePathsByBaseName);
+                if (reference == null) continue;
+                foreach (int slot in roles.GetSlots(role))
+                    if (!set.TryAdd(slot, reference) && !reference.Equals(set[slot], StringComparison.OrdinalIgnoreCase))
+                        conflict = true;
+            }
+            if (!conflict && slots.All(set.ContainsKey)) choices.Add(set);
+        }
+        return DistinctSkins(choices, Path.GetFileName(path));
+    }
+
+    private static PreviewSkin[] CharacterBodySkins(TextureConfigIndex index, IEnumerable<CftModelTextureMapping> rows,
+        string path, int[] slots, LithTechModelDocument document)
+    {
+        var choices = new List<Dictionary<int, string>>();
+        foreach (var row in rows)
+        {
+            IReadOnlyList<string> columns = row.ModelColumns.Count > 0 ? row.ModelColumns : [row.ModelColumn];
+            foreach (var side in columns.Select(CftModelTextureMappingDecoder.GetCharacterBodyModelSide).OfType<string>().Distinct())
+            {
+                var set = new Dictionary<int, string>();
+                bool conflict = false;
+                foreach (var texture in row.TextureReferences)
+                {
+                    if (!CftModelTextureMappingDecoder.TryGetCharacterBodyTextureSlot(texture.Column, out var fieldSide, out int slot)
+                        || side != fieldSide || !slots.Contains(slot)) continue;
+                    var reference = ResolveExistingTextureReference(texture.Path, index.ResourcePaths, index.TexturePathsByBaseName);
+                    if (reference == null || !set.TryAdd(slot, reference) && !reference.Equals(set[slot], StringComparison.OrdinalIgnoreCase))
+                        conflict = true;
+                }
+                if (conflict || !set.TryGetValue(0, out var body)) continue;
+                foreach (int slot in slots.Where(s => s is > 0 and < 31 && !set.ContainsKey(s)))
+                {
+                    var meshes = document.Meshes.Where(m => m.TextureSlotIndices?.Contains(slot) == true).ToArray();
+                    if (meshes.Length == 0) continue;
+                    bool hair = meshes.All(m => m.Name.Contains("hair", StringComparison.OrdinalIgnoreCase));
+                    if (!hair && !meshes.All(m => IsHeadMesh(document, m))) continue;
+                    if (CharacterPart(index, body, hair) is { } texture) set[slot] = texture;
+                }
+                if (slots.All(set.ContainsKey)) choices.Add(set);
+            }
+        }
+        return DistinctSkins(choices, Path.GetFileName(path));
+    }
+
+    private static bool IsHeadMesh(LithTechModelDocument document, LithTechMesh mesh)
+    {
+        if (mesh.Name.Contains("hair", StringComparison.OrdinalIgnoreCase)) return false;
+        if (IsCharacterHeadOrFaceMesh(mesh) && !mesh.Name.Contains("surface", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (document.NativeSkeleton is not { } nodes || mesh.NativeSkinning is not { IsDecoded: true } skin)
+            return false;
+        double head = 0, total = 0;
+        foreach (var vertex in skin.Vertices)
+        for (int i = 0; i < 4; i++)
+        {
+            float weight = vertex.GetWeight(i);
+            int node = vertex.GetNode(i);
+            if (weight <= 0 || (uint)node >= nodes.Count) continue;
+            if (nodes[node].Name.EndsWith(" Head", StringComparison.OrdinalIgnoreCase)) head += weight;
+            total += weight;
+        }
+        return total > 0 && head / total > 0.5;
+    }
+
+    private static string? CharacterPart(TextureConfigIndex index, string body, bool hair)
+    {
+        var stem = Path.GetFileNameWithoutExtension(body);
+        int token = stem.LastIndexOf("BODY", StringComparison.OrdinalIgnoreCase);
+        if (token < 0 || token > 0 && char.IsLetterOrDigit(stem[token - 1]) ||
+            token + 4 < stem.Length && char.IsLetterOrDigit(stem[token + 4])) return null;
+        string directory = NormalizeKey(Path.GetDirectoryName(body) ?? "");
+        string[] roles = hair ? ["HAIR"] : ["FACE", "HEAD"];
+        foreach (var role in roles)
+        {
+            var name = stem[..token] + role + stem[(token + 4)..];
+            var exact = directory + "/" + name + ".dtx";
+            if (index.ResourcePaths.Contains(exact)) return exact;
+            // The casual body uses "Fates", but its two face files use "Fate".
+            if (role == "FACE" && name.StartsWith("The_Fates_Casual_", StringComparison.OrdinalIgnoreCase))
+            {
+                var alias = directory + "/" + name.Replace("Fates_", "Fate_", StringComparison.OrdinalIgnoreCase) + ".dtx";
+                if (index.ResourcePaths.Contains(alias)) return alias;
+            }
+            if (index.TexturePathsByBaseName.TryGetValue(GetTextureBaseNameKey(name, ".dtx"), out var paths))
+            {
+                var basic = paths.Where(p => p.StartsWith("ModelTextures/SOCKETITEM/BASIC/", StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (basic.Length == 1) return basic[0];
+            }
+            if (name.EndsWith("_GR", StringComparison.OrdinalIgnoreCase) || name.EndsWith("_BL", StringComparison.OrdinalIgnoreCase))
+            {
+                string shared = directory + "/" + name[..^3] + ".dtx";
+                if (index.ResourcePaths.Contains(shared)) return shared;
+            }
+        }
+        return null;
+    }
+
+    private static string? ResolveBaseSlot(TextureConfigIndex index, ModelTextureSlotDictionary dictionary,
+        string path, int slot)
+    {
+        if (dictionary.ByModelPath.TryGetValue(path, out var direct) && direct.TryGetValue(slot, out var texture))
+            return texture;
+        if (dictionary.WeaponPreviewVariantByModelPath.TryGetValue(path, out var variant) && variant.TryGetValue(slot, out texture))
+            return texture;
+        var inferred = ResolveInferredModelTextureSlot(index, path, slot);
+        if (inferred.Count > 0) return inferred.Count == 1 ? inferred[0] : null;
+        if (dictionary.MotionParentSlotByModelPath.TryGetValue(path, out var parent) && parent.TryGetValue(slot, out texture))
+            return texture;
+        return ResolveMeshNameDerivedModelTextureSlot(index, path, slot).SingleOrDefault();
+    }
+
+    private static PreviewSkin[] SkinChoices(ModelTextureSlotDictionary dictionary, string path, int[] slots)
+    {
+        // Group all fields from one context before choosing. Never mix slots from different skins.
+        var contexts = new Dictionary<string, Dictionary<int, string?>>(StringComparer.OrdinalIgnoreCase);
+        var prefix = path + "\0";
+        foreach (var map in new[] { dictionary.ByModelContext, dictionary.InferredByModelContext,
+            dictionary.LtcPreviewVariantByModelContext, dictionary.MotionParentSlotByModelContext,
+            dictionary.LtcTextureByModelContext, dictionary.WeaponPreviewVariantByModelContext,
+            dictionary.EquivalentArmByModelContext, dictionary.MeshNameDerivedByModelContext })
+        {
+            foreach (var (key, values) in map)
+            {
+                if (!key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!contexts.TryGetValue(key, out var set)) contexts[key] = set = [];
+                foreach (var slot in slots)
+                    if (values.TryGetValue(slot, out var value)) set.TryAdd(slot, value);
+            }
+        }
+
+        var choices = contexts.Values.Select(set => set.Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
+            .ToDictionary(kv => kv.Key, kv => kv.Value!));
+        return DistinctSkins(choices, Path.GetFileName(path));
+    }
+
+    private static string? PreviewBasePath(string path)
+    {
+        if (!path.StartsWith("Models/PLAYERVIEW/PV-", StringComparison.OrdinalIgnoreCase)) return null;
+        int suffix = path.LastIndexOf("_chg", StringComparison.OrdinalIgnoreCase);
+        return suffix >= 0 && (suffix + 4 == path.Length || path[suffix + 4] == '_')
+            ? path.Remove(suffix, 4) : null;
+    }
+
+    private static void AddMatchingBaseSlots(TextureConfigIndex index, ModelTextureSlotDictionary dictionary,
+        string path, LithTechModelDocument document, int[] missing, PreviewSkin[] skins, Dictionary<int, string> common)
+    {
+        if (PreviewBasePath(path) is not { } parent) return;
+        var unresolved = missing.Except(skins.SelectMany(s => s.Paths.Keys))
+            .Where(slot => !dictionary.ByModelPath.TryGetValue(path, out var direct) || !direct.ContainsKey(slot))
+            .ToArray();
+        if (unresolved.Length == 0) return;
+        var copies = index.ModelResourceItems.Where(item => item.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase)
+            && NormalizeModelResourcePath(GetModelResourcePath(item)).Equals(parent, StringComparison.OrdinalIgnoreCase)).ToArray();
+        if (copies.Length == 0) return;
+        var decoded = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
+        foreach (int slot in unresolved)
+        {
+            var texture = ResolveBaseSlot(index, dictionary, parent, slot);
+            if (string.IsNullOrWhiteSpace(texture)) continue;
+            // Compare the full set of mesh names, render styles and UV triangles on every copy.
+            var signature = GetPlayerViewArmTextureUvSignature(document, slot);
+            if (signature != null && copies.All(copy =>
+                TryDecodeSlotInheritanceModel(copy, GetModelResourcePath(copy), decoded) is { } model &&
+                GetPlayerViewArmTextureUvSignature(model, slot) == signature)) common[slot] = texture;
+        }
+    }
+
+    private static bool IsArmSlot(LithTechModelDocument document, int slot)
+    {
+        if (document.NativeSkeleton is not { Count: > 0 } nodes) return false;
+        var meshes = document.Meshes.Where(m => m.TextureSlotIndices?.Contains(slot) == true).ToArray();
+        if (meshes.Length == 0) return false;
+        foreach (var mesh in meshes)
+        {
+            if (mesh.NativeSkinning is not { IsDecoded: true } skin) return false;
+            bool forearm = false;
+            foreach (var vertex in skin.Vertices.Concat(skin.CornerOverrides.Values))
+            for (int i = 0; i < 4; i++)
+            {
+                if (vertex.GetWeight(i) <= 0) continue;
+                int node = vertex.GetNode(i);
+                if ((uint)node >= nodes.Count) return false;
+                var name = nodes[node].Name;
+                if (name.EndsWith(" ForeArm", StringComparison.OrdinalIgnoreCase)) forearm = true;
+                else if (!name.EndsWith(" UpperArm", StringComparison.OrdinalIgnoreCase) &&
+                    !name.EndsWith(" ForeTwist", StringComparison.OrdinalIgnoreCase)) return false;
+            }
+            if (!forearm) return false;
+        }
+        return true;
+    }
+
+    private static PreviewSkin[] ArmChoices(ModelTextureSlotDictionary dictionary, string path, int[] slots,
+        LithTechModelDocument document)
+    {
+        if (slots.Length == 0 || !dictionary.CftPlayerViewRoleSlotsByModelPath.ContainsKey(path)) return [];
+        var boneSlots = slots.Where(slot => IsArmSlot(document, slot)).ToHashSet();
+        var choices = new List<Dictionary<int, string>>();
+        foreach (var key in dictionary.CftPlayerViewRoleTexturesByContext.Keys)
+        {
+            // Keep the row and faction together. Alias-only matches can combine different rows.
+            if (!key.StartsWith("rowcharactertypecft", StringComparison.OrdinalIgnoreCase)) continue;
+            bool gr = key.EndsWith("gr", StringComparison.OrdinalIgnoreCase);
+            bool bl = key.EndsWith("bl", StringComparison.OrdinalIgnoreCase);
+            if (!gr && !bl || path.EndsWith("_GR", StringComparison.OrdinalIgnoreCase) && !gr ||
+                path.EndsWith("_BL", StringComparison.OrdinalIgnoreCase) && !bl) continue;
+            var set = new Dictionary<int, string>();
+            foreach (var slot in slots)
+            {
+                var result = ResolveCftPlayerViewRoleTextureContextSlot(dictionary, path, key, slot);
+                if (result.Count == 1) set.Add(slot, result[0]);
+                else if (boneSlots.Contains(slot) && TryGetUniqueCftPlayerViewRoleTextureCandidate(
+                    dictionary.CftPlayerViewRoleTexturesByContext[key], CftPlayerViewTextureRole.Arm, out var arm))
+                    set.Add(slot, arm);
+            }
+            choices.Add(set);
+        }
+        return DistinctSkins(choices, path.Contains("_WOMAN", StringComparison.OrdinalIgnoreCase)
+            ? "FVIEW_HAND_WOMAN" : "FVIEW_HAND_SOV");
+    }
+
+    private static PreviewSkin[] DistinctSkins(IEnumerable<Dictionary<int, string>> choices, string preferred)
+    {
+        return choices.Where(set => set.Count > 0)
+            .DistinctBy(set => string.Join("|", set.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key}={kv.Value}")),
+                StringComparer.OrdinalIgnoreCase)
+            .Select(set => new PreviewSkin(string.Join(" + ", set.OrderBy(kv => kv.Key)
+                .Select(kv => Path.GetFileNameWithoutExtension(kv.Value)).Distinct(StringComparer.OrdinalIgnoreCase)), set))
+            .OrderByDescending(s => s.Paths.Count)
+            .ThenByDescending(s => s.Label.Equals(preferred, StringComparison.OrdinalIgnoreCase))
+            .ThenByDescending(s => s.Label.StartsWith(preferred + "_", StringComparison.OrdinalIgnoreCase))
+            .ThenBy(s => s.Label, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+}

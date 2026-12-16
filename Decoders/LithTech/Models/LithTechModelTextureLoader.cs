@@ -215,6 +215,16 @@ internal static class LithTechModelTextureLoader
             : null;
     }
 
+    internal static IReadOnlyList<ExplorerItem> PreviewCopies(ExplorerItem root, string path)
+    {
+        if (!GlobalTextureIndexCache.TryGetValue(root, out var index)) return [];
+        string key = NormalizeTexturePath(path);
+        if (!index.FilesBySuffixCandidates.TryGetValue(key, out var copies)) return [];
+        return copies.Where(c => c.ArchiveFile != null &&
+            NormalizeTexturePath(c.ArchiveFile.FullPath).Equals(key, StringComparison.OrdinalIgnoreCase) &&
+            TryReadTextureItem(index, c) != null).ToArray();
+    }
+
     private static bool HaveSameLogicalTexturePath(IReadOnlyList<ExplorerItem> candidates)
     {
         string? expectedPath = null;
@@ -888,7 +898,11 @@ internal static class LithTechModelTextureLoader
             }
 
             bool isLikelyModelTexture = LithTechResourceHeuristics.IsLikelyModelTexturePath(normalizedPath, item.FileExtension);
-            if (isLikelyModelTexture || LithTechResourceHeuristics.IsTEXRootedResourcePath(normalizedPath))
+            // FXF sprite frames can live outside FX. Keep them addressable by
+            // full reference without adding them to the filename fallback.
+            if (isLikelyModelTexture || LithTechResourceHeuristics.IsTEXRootedResourcePath(normalizedPath) ||
+                normalizedPath.Contains("/FX_MAP/", StringComparison.OrdinalIgnoreCase) ||
+                normalizedPath.Contains("/FX2/", StringComparison.OrdinalIgnoreCase))
             {
                 AddSuffixIndexCandidates(filesBySuffix, normalizedPath, item);
                 AddSuffixIndexCandidates(filesBySuffixCandidates, normalizedPath, item);

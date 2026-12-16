@@ -1,5 +1,7 @@
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using static CFRezManager.LocalizedText;
@@ -23,13 +25,53 @@ public partial class ModelPreviewWindow
     {
         for (var dir = Directory.GetParent(file); dir?.Parent != null; dir = dir.Parent)
         {
-            if (!dir.Name.Equals("Models", StringComparison.OrdinalIgnoreCase) &&
-                !dir.Name.Equals("ArmModel", StringComparison.OrdinalIgnoreCase)) continue;
+            if (dir.Name.Equals("ArmModel", StringComparison.OrdinalIgnoreCase) &&
+                dir.Parent.Name.Equals("PLAYERVIEW", StringComparison.OrdinalIgnoreCase) &&
+                dir.Parent.Parent?.Name.Equals("Models", StringComparison.OrdinalIgnoreCase) == true) continue;
+            if (!new[] { "Models", "ArmModel", "UCC", "FX", "FX2", "FX_MAP" }
+                .Contains(dir.Name, StringComparer.OrdinalIgnoreCase)) continue;
             if (dir.Parent.Parent == null) return;
             _textureIndex = new PreviewTextureIndex(dir.Parent.FullName);
             LoadTextures(_models[_modelIndex]);
             return;
         }
+    }
+
+    private PreviewMaterials? _materials;
+    private int _skinIndex, _armIndex, _sourceIndex;
+    private string _textureInfo = "";
+
+    private void Skin_Click(object sender, RoutedEventArgs e)
+    {
+        if (_materials is not { } plan) return;
+        var menu = new ContextMenu { PlacementTarget = SkinButton };
+        void AddChoices(string label, PreviewSkin[] choices, int active, Action<int> select)
+        {
+            if (choices.Length == 0) return;
+            var group = new MenuItem { Header = label };
+            foreach (var (choice, i) in choices.Select((value, i) => (value, i)))
+            {
+                var option = new MenuItem
+                {
+                    Header = new TextBlock { Text = choice.Label },
+                    ToolTip = string.Join(Environment.NewLine, choice.Paths.Values),
+                    IsChecked = active == i
+                };
+                option.Click += (_, _) =>
+                {
+                    if (_materials != plan || active == i) return;
+                    select(i);
+                    LoadTextures(_models[_modelIndex]);
+                };
+                group.Items.Add(option);
+            }
+            menu.Items.Add(group);
+        }
+        AddChoices(T("PreviewSkin"), plan.Skins, _skinIndex, i => { _skinIndex = i; _sourceIndex = 0; });
+        AddChoices(T("PreviewArms"), plan.Arms, _armIndex, i => { _armIndex = i; _sourceIndex = 0; });
+        AddChoices("REZ", plan.Sources, _sourceIndex, i => _sourceIndex = i);
+        SkinButton.ContextMenu = menu;
+        menu.IsOpen = true;
     }
 
     private async void LoadTextures(ExplorerItem item)
@@ -38,32 +80,53 @@ public partial class ModelPreviewWindow
             !item.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase)) return;
 
         string path = item.ArchiveFile?.FullPath ?? item.SourcePath;
-        string info = PreviewInfoText.Text;
+        _textureLoad?.Cancel();
+        if (_materials == null) _textureInfo = PreviewInfoText.Text;
+        string info = _textureInfo;
+        SkinButton.IsEnabled = false;
         PreviewInfoText.Text = T("ModelTexturesLoading") + " · " + info;
         var targets = _pendingTextures.ToArray();
+        var document = _document;
         var meshes = targets.Select(t => t.Mesh).ToArray();
         using var request = new CancellationTokenSource();
         _textureLoad = request;
         int matched = 0;
         try
         {
-            await Task.Delay(150, request.Token);
-            var images = await Task.Run(() => index.Resolve(path, meshes, request.Token), request.Token);
+            var plan = _materials;
+            int skin = _skinIndex, arms = _armIndex, source = _sourceIndex;
+            if (plan == null) await Task.Delay(80, request.Token);
+            var (choices, images) = await Task.Run(() => index.Resolve(path, meshes, document, plan, skin, arms, source, request.Token), request.Token);
             if (request.IsCancellationRequested) return;
+            _materials = choices;
+            if (choices.Skins.Length + choices.Arms.Length + choices.Sources.Length > 0)
+            {
+                var selectedSource = choices.Sources.ElementAtOrDefault(source)?.Label;
+                SkinButton.Content = (selectedSource ?? T("PreviewSkins")) + " ▾";
+                SkinButton.ToolTip = string.Join(Environment.NewLine, new[] {
+                    choices.Skins.ElementAtOrDefault(skin)?.Label, choices.Arms.ElementAtOrDefault(arms)?.Label, selectedSource
+                }.Where(value => value != null));
+                SkinButton.Visibility = Visibility.Visible;
+                SkinButton.IsEnabled = true;
+            }
             for (int i = 0; i < targets.Length; i++)
             {
-                if (images[i] is not { } image) continue;
+                var image = images[i];
                 var material = LithTechModelSceneBuilder.CreateMaterial(image, i);
                 material.Freeze();
                 targets[i].Geometry.Material = targets[i].Geometry.BackMaterial = material;
-                matched++;
+                if (image != null) matched++;
             }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
         finally
         {
-            if (_textureLoad == request) _textureLoad = null;
+            if (_textureLoad == request)
+            {
+                _textureLoad = null;
+                SkinButton.IsEnabled = true;
+            }
             if (!request.IsCancellationRequested)
                 PreviewInfoText.Text = matched == targets.Length ? info : T("ModelTexturesMissing") + " · " + info;
         }
@@ -74,9 +137,10 @@ public partial class ModelPreviewWindow
     {
         private readonly SemaphoreSlim _gate = new(1);
         private ExplorerItem? _root;
-        private Func<string, int, string?>? _slot;
+        private Func<string, int[], LithTechModelDocument, PreviewMaterials>? _slot;
 
-        public ImageSource?[] Resolve(string path, LithTechMesh[] meshes, CancellationToken token)
+        public (PreviewMaterials, ImageSource?[]) Resolve(string path, LithTechMesh[] meshes,
+            LithTechModelDocument document, PreviewMaterials? plan, int skin, int arms, int source, CancellationToken token)
         {
             _gate.Wait(token);
             try
@@ -89,22 +153,60 @@ public partial class ModelPreviewWindow
                 }
                 token.ThrowIfCancellationRequested();
                 var images = new ImageSource?[meshes.Length];
-                var lookup = LithTechModelTextureLoader.CreateGlobalResolver(_root);
-                if (lookup == null) return images;
+                int[] slots = meshes.Where(m => m.TextureSlotIndices is { Count: > 0 })
+                    .Select(m => m.TextureSlotIndices![0]).Distinct().ToArray();
+                Func<string, ImageSource?>? lookup = null;
+                if (plan == null && slots.Length > 0 && _slot == null)
+                {
+                    Parallel.Invoke(
+                        () => lookup = LithTechModelTextureLoader.CreateGlobalResolver(_root),
+                        () =>
+                        {
+                            _slot = LithTechModelTextureConfigIndex.CreatePreviewSlotResolver(_root);
+                            if (!token.IsCancellationRequested) plan = _slot(path, slots, document);
+                        });
+                }
+                else
+                {
+                    lookup = LithTechModelTextureLoader.CreateGlobalResolver(_root);
+                    if (plan == null && slots.Length > 0) plan = _slot!(path, slots, document);
+                }
+                plan ??= new([], [], []);
+                token.ThrowIfCancellationRequested();
+                if (lookup == null) return (plan, images);
+                var bindings = new Dictionary<int, string>(plan.Base);
+                foreach (var choice in new[] { plan.Skins.ElementAtOrDefault(skin), plan.Arms.ElementAtOrDefault(arms) })
+                    if (choice != null)
+                        foreach (var pair in choice.Paths) bindings.TryAdd(pair.Key, pair.Value);
+                // If logical copies disagree, offer the physical versions as separate preview choices.
+                // Keep all conflicting slots on the same archive and leave the export policy unchanged.
+                var sources = new Dictionary<string, Dictionary<int, string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var (slot, reference) in bindings)
+                {
+                    if (lookup(reference) != null) continue;
+                    foreach (var file in LithTechModelTextureLoader.PreviewCopies(_root, reference))
+                    {
+                        string label = Path.GetRelativePath(folder, file.SourcePath);
+                        if (!sources.TryGetValue(label, out var paths)) sources[label] = paths = [];
+                        paths[slot] = file.OutputRelativePath;
+                    }
+                }
+                plan = plan with { Sources = sources.OrderByDescending(p => p.Value.Count)
+                    .ThenBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(p => new PreviewSkin(p.Key, p.Value)).ToArray() };
+                if (plan.Sources.ElementAtOrDefault(source) is { } selected)
+                    foreach (var pair in selected.Paths) bindings[pair.Key] = pair.Value;
                 for (int i = 0; i < meshes.Length; i++)
                 {
                     token.ThrowIfCancellationRequested();
                     var mesh = meshes[i];
                     if (!string.IsNullOrWhiteSpace(mesh.TexturePath))
                         images[i] = lookup(mesh.TexturePath);
-                    if (images[i] != null || mesh.TextureSlotIndices is not { Count: > 0 } slots) continue;
-                    _slot ??= LithTechModelTextureConfigIndex.CreatePreviewSlotResolver(_root);
-                    // The first stage is the base map. Never display an effect map in its place.
-                    string? reference = _slot(path, slots[0]);
-                    token.ThrowIfCancellationRequested();
-                    if (!string.IsNullOrWhiteSpace(reference)) images[i] = lookup(reference);
+                    if (images[i] == null && mesh.TextureSlotIndices is { Count: > 0 } stages &&
+                        bindings.TryGetValue(stages[0], out var reference))
+                        images[i] = lookup(reference);
                 }
-                return images;
+                return (plan, images);
             }
             finally
             {

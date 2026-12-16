@@ -28,6 +28,7 @@
                            VerticalAlignment="Center"
                            Margin="0,0,12,0"/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button x:Name="SkinButton" Visibility="Collapsed" Click="Skin_Click" MaxWidth="185" Padding="8,3" Margin="0,0,8,0"/>
                     <StackPanel x:Name="ModelNavigation" Orientation="Horizontal" Visibility="Collapsed">
                         <Button x:Name="PreviousModelButton" Click="StepModel" Padding="8,3" Margin="0,0,5,0"/>
                         <Button x:Name="NextModelButton" Click="StepModel" Padding="8,3" Margin="0,0,10,0"/>
