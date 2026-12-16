@@ -199,6 +199,8 @@ internal static partial class LithTechModelTextureConfigIndex
                     return NpcFamily("ModelTextures/" + model["Models/".Length..], indices, names, index.ResourcePaths.Contains);
                 }
                 var family = Family(path, slots, document);
+                if (family.Count == 0 && path.StartsWith("Models/Character/", StringComparison.OrdinalIgnoreCase))
+                    family = CutsceneActorSlots(index, MotionParent(path) ?? path, document);
                 if (family.Count == 0 && path.Contains("/MatineeData/", StringComparison.OrdinalIgnoreCase))
                     family = MatineeFamily(index, MotionParent(path) ?? path, document, sceneFamilies.Value);
                 if (family.Count == 0 && MotionParent(path) is { } parent)
@@ -757,6 +759,70 @@ internal static partial class LithTechModelTextureConfigIndex
         var choices = contexts.Values.Select(set => set.Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
             .ToDictionary(kv => kv.Key, kv => kv.Value!));
         return DistinctSkins(choices, Path.GetFileName(path));
+    }
+
+    private static Dictionary<int, string> CutsceneActorSlots(TextureConfigIndex index, string path,
+        LithTechModelDocument document)
+    {
+        (string model, int offset, string[] textures) = path.ToUpperInvariant() switch
+        {
+            "MODELS/CHARACTER/AI2_DEFENCEMODE/MATINEEDATA/AI2HARDMODE_OPENING_CHA" =>
+                ("AI2_DefenceMode/AI_Stagger", 3, new[] { "AI_Stagger" }),
+            "MODELS/CHARACTER/AIMODE/AI4_FORBIDDEN/AI_FORBIDDENZONE_CUTSCENE_DIMENSIONSPEAR" =>
+                ("AIMode/AI4_Forbidden/AI_Boss_DimensionSpear", 0,
+                    new[] { "AI_Boss_DimensionSpear_01", "AI_Boss_DimensionSpear_02" }),
+            "MODELS/CHARACTER/AIMODE/AI4_GODZONE/AI_GODZONE_INT_BOSS2" =>
+                ("AIMode/AI4_GodZone/AI_Boss_GeneralMaPipa", 0,
+                    new[] { "AI_Boss_GeneralMaPipa_UP", "AI_Boss_GeneralMaPipa_down", "PV-GeneralMa_Pipa_02" }),
+            _ => ("", 0, Array.Empty<string>())
+        };
+        if (textures.Length == 0) return [];
+        var result = new Dictionary<int, string>();
+        string folder = "ModelTextures/Character/" + model[..(model.LastIndexOf('/') + 1)];
+        for (int i = 0; i < textures.Length; i++)
+        {
+            string texture = folder + textures[i] + ".dtx";
+            if (!index.ResourcePaths.Contains(texture)) return [];
+            result.Add(i + offset, texture);
+        }
+        var scope = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Models/Character/" + model };
+        var copies = PreviewModelItems(index, scope).Where(i => i.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase));
+        var decoded = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
+        bool verified = false;
+        foreach (var copy in copies)
+        {
+            if (TryDecodeSlotInheritanceModel(copy, GetModelResourcePath(copy), decoded) is not { } actor) return [];
+            foreach (int slot in result.Keys)
+                if (!MatchesActorSlot(actor, slot - offset, document, slot)) return [];
+            verified = true;
+        }
+        return verified ? result : [];
+    }
+
+    private static bool MatchesActorSlot(LithTechModelDocument actor, int sourceSlot,
+        LithTechModelDocument scene, int targetSlot)
+    {
+        var source = actor.Meshes.Where(m => m.TextureSlotIndices?.Contains(sourceSlot) == true).ToArray();
+        var targets = scene.Meshes.Where(m => m.TextureSlotIndices?.Contains(targetSlot) == true).ToArray();
+        if (source.Length == 0 || targets.Length < source.Length) return false;
+        var matched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in targets)
+        {
+            if (!target.HasAuthoritativeTextureBindings || target.TextureSlotIndices is not [_] ||
+                !string.IsNullOrWhiteSpace(target.TexturePath) || GetVerifiedTextureUvTriangleSignature(target) is not { } uv)
+                return false;
+            // Scene instances can append a three-digit counter or a part label.
+            var matches = source.Where(m => m.HasAuthoritativeTextureBindings && m.TextureSlotIndices is [_] &&
+                string.IsNullOrWhiteSpace(m.TexturePath) && m.RenderStyleIndex == target.RenderStyleIndex &&
+                target.Name.StartsWith(m.Name, StringComparison.OrdinalIgnoreCase) && m.Name.Length > 0 &&
+                (target.Name.Length == m.Name.Length ||
+                 target.Name[m.Name.Length..].Equals("_down", StringComparison.OrdinalIgnoreCase) ||
+                 target.Name.Length == m.Name.Length + 3 && target.Name[m.Name.Length..].All(char.IsAsciiDigit)) &&
+                GetVerifiedTextureUvTriangleSignature(m) == uv).ToArray();
+            if (matches.Length != 1) return false;
+            matched.Add(matches[0].Name);
+        }
+        return matched.Count == source.Length;
     }
 
     private static Dictionary<int, string> MatineeFamily(TextureConfigIndex index, string path,

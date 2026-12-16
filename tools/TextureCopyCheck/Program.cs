@@ -220,6 +220,17 @@ internal static class Program
             split(motion, [original with { Meshes = [torso, faceMesh with { Name = "Body" }] }]) != null)
             throw new Exception("Unsafe motion slot inheritance");
         Results.Add("Merged motion slots\tverified copies only\tverified copies only\tpassed");
+        var matchActor = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
+            .GetMethod("MatchesActorSlot", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<LithTechModelDocument, int, LithTechModelDocument, int, bool>>();
+        var instance = torso with { Name = "Body001", TextureSlotIndices = [3] };
+        var scene = original with { Meshes = [instance, instance with { Name = "Body002" }] };
+        if (!matchActor(original, 0, scene, 3) ||
+            matchActor(original, 0, scene with { Meshes = [instance, instance with { Name = "BodyXYZ" }] }, 3) ||
+            matchActor(original, 0, scene with { Meshes = [instance, instance with { RenderStyleIndex = 9 }] }, 3) ||
+            matchActor(original, 0, scene with { Meshes = [instance, instance with { TextureCoordinates = null }] }, 3))
+            throw new Exception("Unexpected cutscene instance match");
+        Results.Add("Cutscene instances\tall copies verified\tall copies verified\tpassed");
         var socket = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
             .GetMethod("SocketTextureCandidates", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, Func<string, bool>, string[]>>();
