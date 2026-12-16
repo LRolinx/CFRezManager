@@ -243,7 +243,7 @@ public partial class ModelPreviewWindow
                     if (!string.IsNullOrWhiteSpace(mesh.TexturePath))
                         images[i] = Read(mesh.TexturePath);
                     if (images[i] == null && mesh.TextureSlotIndices is { Count: > 0 } stages &&
-                        bindings.TryGetValue(stages[0], out var reference))
+                        bindings.TryGetValue(plan.MeshSlots?.GetValueOrDefault(mesh.Name, stages[0]) ?? stages[0], out var reference))
                     {
                         if (plan.NamedArmsOnly && stages[0] is 0 or 1 &&
                             plan.Arms.ElementAtOrDefault(arms)?.Paths.ContainsKey(stages[0]) == true &&

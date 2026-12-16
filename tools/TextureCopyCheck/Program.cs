@@ -205,6 +205,21 @@ internal static class Program
             npc("Shop", [0], merchant, _ => true).Count != 0)
             throw new Exception("Unexpected merchant texture set");
         Results.Add("Merchant texture slots\tcomplete sets only\tcomplete sets only\tpassed");
+        var split = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
+            .GetMethod("SplitMotionSlots", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<LithTechModelDocument, LithTechModelDocument?[], Dictionary<string, int>?>>();
+        var torso = new LithTechMesh("Body", [new(0,0,0), new(1,0,0), new(0,1,0)], [0,1,2],
+            [new(0,0), new(1,0), new(0,1)], TextureSlotIndices: [0], HasAuthoritativeTextureBindings: true);
+        var faceMesh = torso with { Name = "Face", TextureSlotIndices = [1] };
+        var original = new LithTechModelDocument("NPC", [torso, faceMesh], "", 0, 0);
+        var motion = original with { Meshes = [faceMesh with { TextureSlotIndices = [0] }, torso] };
+        if (split(motion, [original])?["Face"] != 1 ||
+            split(motion, [original, null]) != null ||
+            split(motion, [original, original with { Meshes = [torso, faceMesh with { RenderStyleIndex = 2 }] }]) != null ||
+            split(motion, [original with { Meshes = [torso, faceMesh with { TextureCoordinates = [new(0,0), new(1,0), new(1,1)] }] }]) != null ||
+            split(motion, [original with { Meshes = [torso, faceMesh with { Name = "Body" }] }]) != null)
+            throw new Exception("Unsafe motion slot inheritance");
+        Results.Add("Merged motion slots\tverified copies only\tverified copies only\tpassed");
         var socket = typeof(ExplorerItem).Assembly.GetType("CFRezManager.LithTechModelTextureConfigIndex")!
             .GetMethod("SocketTextureCandidates", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, Func<string, bool>, string[]>>();

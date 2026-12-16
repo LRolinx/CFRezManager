@@ -9,6 +9,7 @@ internal sealed record PreviewMaterials(Dictionary<int, string> Base, PreviewSki
     public bool IsPalette { get; init; }
     public bool NamedArmsOnly { get; init; }
     public bool VerifiedForearmSlot { get; init; }
+    public IReadOnlyDictionary<string, int>? MeshSlots { get; init; }
 }
 
 internal static partial class LithTechModelTextureConfigIndex
@@ -188,24 +189,36 @@ internal static partial class LithTechModelTextureConfigIndex
                 !path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase) &&
                 !path.StartsWith("Models/SocketItem/", StringComparison.OrdinalIgnoreCase))
             {
-                Dictionary<int, string> Family(string model)
+                Dictionary<int, string> Family(string model, int[] indices, LithTechModelDocument source)
                 {
-                    var numbered = sceneFamilies.Value(model, slots);
+                    var numbered = sceneFamilies.Value(model, indices);
                     if (numbered.Count > 0 || !model.StartsWith("Models/Character/AIMode/", StringComparison.OrdinalIgnoreCase))
                         return numbered;
-                    var names = document.Meshes.Where(m => m.TextureSlotIndices is [_, ..])
+                    var names = source.Meshes.Where(m => m.TextureSlotIndices is [_, ..])
                         .ToLookup(m => m.TextureSlotIndices![0], m => m.Name.Trim().ToLowerInvariant());
-                    return NpcFamily("ModelTextures/" + model["Models/".Length..], slots, names, index.ResourcePaths.Contains);
+                    return NpcFamily("ModelTextures/" + model["Models/".Length..], indices, names, index.ResourcePaths.Contains);
                 }
-                var family = Family(path);
+                var family = Family(path, slots, document);
                 if (family.Count == 0 && MotionParent(path) is { } parent)
                 {
-                    family = Family(parent);
-                    if (family.Count > 0)
+                    family = Family(parent, slots, document);
+                    bool merged = slots is [0] && document.Meshes.Count > 1 &&
+                        path.StartsWith("Models/Character/", StringComparison.OrdinalIgnoreCase);
+                    if (family.Count > 0 || merged)
                     {
                         var copies = PreviewModelItems(index, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { parent })
                             .Where(item => item.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase)).ToArray();
                         var decoded = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
+                        if (merged && copies.Length > 0 && family.Count == 0)
+                        {
+                            var models = copies.Select(copy => TryDecodeSlotInheritanceModel(copy,
+                                GetModelResourcePath(copy), decoded)).ToArray();
+                            if (models[0] is { } first && SplitMotionSlots(document, models) is { } split)
+                            {
+                                var restored = Family(parent, split.Values.Distinct().ToArray(), first);
+                                if (restored.Count > 0) return new(restored, [], []) { MeshSlots = split };
+                            }
+                        }
                         foreach (int slot in family.Keys.ToArray())
                         {
                             if (copies.Length == 0 || GetPlayerViewArmTextureUvSignature(document, slot) is not { } signature ||
@@ -742,6 +755,34 @@ internal static partial class LithTechModelTextureConfigIndex
         var choices = contexts.Values.Select(set => set.Where(kv => !string.IsNullOrWhiteSpace(kv.Value))
             .ToDictionary(kv => kv.Key, kv => kv.Value!));
         return DistinctSkins(choices, Path.GetFileName(path));
+    }
+
+    private static Dictionary<string, int>? SplitMotionSlots(LithTechModelDocument motion, LithTechModelDocument?[] copies)
+    {
+        // Some animations flatten all slots to zero. The original slot is the only
+        // field allowed to differ in the name, render style and UV comparison.
+        if (copies.FirstOrDefault() is not { } first) return null;
+        var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var mesh in first.Meshes)
+            if (mesh.TextureSlotIndices is not [var slot] || !result.TryAdd(mesh.Name, slot)) return null;
+        if (result.Values.Distinct().Count() < 2 || motion.Meshes.Count != result.Count) return null;
+        var targets = new Dictionary<string, LithTechMesh>(StringComparer.OrdinalIgnoreCase);
+        foreach (var mesh in motion.Meshes)
+            if (!mesh.HasAuthoritativeTextureBindings || mesh.TextureSlotIndices is not [0] ||
+                !string.IsNullOrWhiteSpace(mesh.TexturePath) || !targets.TryAdd(mesh.Name, mesh)) return null;
+        foreach (var copy in copies)
+        {
+            if (copy == null || copy.Meshes.Count != result.Count) return null;
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var mesh in copy.Meshes)
+                if (!mesh.HasAuthoritativeTextureBindings || mesh.TextureSlotIndices is not [var slot] ||
+                    !string.IsNullOrWhiteSpace(mesh.TexturePath) || !seen.Add(mesh.Name) ||
+                    !result.TryGetValue(mesh.Name, out int expected) || slot != expected ||
+                    !targets.TryGetValue(mesh.Name, out var target) || mesh.RenderStyleIndex != target.RenderStyleIndex ||
+                    GetVerifiedTextureUvTriangleSignature(mesh) is not { } uv ||
+                    GetVerifiedTextureUvTriangleSignature(target) != uv) return null;
+        }
+        return result;
     }
 
     private static Dictionary<int, string> NpcFamily(string prefix, int[] slots,
