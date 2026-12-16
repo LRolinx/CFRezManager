@@ -11,6 +11,67 @@ internal sealed record PreviewMaterials(Dictionary<int, string> Base, PreviewSki
 
 internal static partial class LithTechModelTextureConfigIndex
 {
+    private static ExplorerItem[] PreviewModelItems(TextureConfigIndex index, IReadOnlySet<string> scope)
+    {
+        var items = index.ModelResourceItems;
+        var lookup = index.PreviewModelNumbers ??= items.Select((item, i) => (item, i))
+            .ToLookup(p => NormalizeModelResourcePath(GetModelResourcePath(p.item)), p => p.i,
+                StringComparer.OrdinalIgnoreCase);
+        return scope.SelectMany(path => lookup[path]).Order().Select(i => items[i]).ToArray();
+    }
+
+    private sealed class PreviewLtcRows(IReadOnlyList<CrossFireLtcModelTextureMapping> rows)
+    {
+        private readonly ILookup<string, int> _paths = rows.Select((row, i) => (row, i))
+            .ToLookup(p => NormalizeExtensionlessModelReference(p.row.ModelReference), p => p.i,
+                StringComparer.OrdinalIgnoreCase);
+        private readonly ILookup<string, int> _identities = rows
+            .SelectMany((row, i) => row.IdentityAliases.Where(IsWeaponTextIdentityAlias).Select(key => (key, i)))
+            .ToLookup(p => p.key, p => p.i, StringComparer.OrdinalIgnoreCase);
+
+        public CrossFireLtcModelTextureMapping[] Select(IReadOnlySet<string> scope) =>
+            scope.SelectMany(path => _paths[path]).Order().Select(i => rows[i]).ToArray();
+
+        // Alias uniqueness is table-wide, even when only one model is being previewed.
+        public CrossFireLtcModelTextureMapping[] Related(IEnumerable<CrossFireLtcModelTextureMapping> selected) =>
+            selected.SelectMany(row => row.IdentityAliases).Where(IsWeaponTextIdentityAlias)
+                .Distinct(StringComparer.OrdinalIgnoreCase).SelectMany(key => _identities[key])
+                .Distinct().Order().Select(i => rows[i]).ToArray();
+    }
+
+    // The scope builder and the slot resolver both visit CFT rows. Index every
+    // entry point, then preserve original row order for conflict resolution.
+    private static IEnumerable<CftModelTextureMapping> PreviewRows(TextureConfigIndex index,
+        TextureConfigItem table, IEnumerable<string> paths)
+    {
+        var rows = ReadCftMappings(table.Item, index);
+        if (rows.Count == 0) return [];
+        if (!index.PreviewRowNumbers.TryGetValue(table.Item, out var lookup))
+        {
+            lookup = rows.SelectMany((row, i) => Keys(row).Select(key => (key, i)))
+                .ToLookup(pair => pair.key, pair => pair.i, StringComparer.OrdinalIgnoreCase);
+            index.PreviewRowNumbers.Add(table.Item, lookup);
+        }
+        return paths.SelectMany(path => lookup[path]).Distinct().Order().Select(i => rows[i]);
+
+        IEnumerable<string> Keys(CftModelTextureMapping row)
+        {
+            if (!row.HasTypedRowContext) yield break;
+            yield return NormalizeExtensionlessModelReference(row.ModelReference);
+            foreach (var related in GetCftRelatedModelReferences(table.Path, row))
+                yield return NormalizeExtensionlessModelReference(related);
+            if (FindVerifiedCftDeclaredModelPathAlias(table.Path, row) is { } alias)
+                yield return NormalizeExtensionlessModelReference(alias.PhysicalModelPath);
+            if (Path.GetFileName(table.Path).Equals("CharacterPvItem.CFT", StringComparison.OrdinalIgnoreCase) &&
+                row.ModelColumn.Equals("_SocketItemModelFile", StringComparison.OrdinalIgnoreCase))
+            {
+                string prefix = NormalizeKey(row.ModelReference);
+                yield return NormalizeExtensionlessModelReference(prefix + "_M.ltb");
+                yield return NormalizeExtensionlessModelReference(prefix + "_F.ltb");
+            }
+        }
+    }
+
     internal static Func<string, int[], LithTechModelDocument, PreviewMaterials> CreatePreviewSlotResolver(ExplorerItem root)
     {
         // Isolate preview caches from full export, which can expand unscoped mappings.

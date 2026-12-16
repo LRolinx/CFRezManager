@@ -4146,9 +4146,11 @@ internal static partial class LithTechModelTextureConfigIndex
     {
         IReadOnlyList<ExplorerItem> scopedModelResourceItems = modelScopePaths is null
             ? modelResourceItems
-            : modelResourceItems
-                .Where(item => modelScopePaths.Contains(NormalizeModelResourcePath(GetModelResourcePath(item))))
-                .ToArray();
+            : preview != null
+                ? PreviewModelItems(preview, modelScopePaths)
+                : modelResourceItems
+                    .Where(item => modelScopePaths.Contains(NormalizeModelResourcePath(GetModelResourcePath(item))))
+                    .ToArray();
         var byModelPath = new Dictionary<string, Dictionary<int, string?>>(StringComparer.OrdinalIgnoreCase);
         var byModelContext = new Dictionary<string, Dictionary<int, string?>>(StringComparer.OrdinalIgnoreCase);
         var meshNameDerivedByModelPath = new Dictionary<string, Dictionary<int, string?>>(StringComparer.OrdinalIgnoreCase);
@@ -4219,7 +4221,7 @@ internal static partial class LithTechModelTextureConfigIndex
                 group => group.Key,
                 group => group.Select(pair => pair.Item).ToArray(),
                 StringComparer.OrdinalIgnoreCase);
-        var textureItemsByLogicalPath = resourceItems
+        var textureItemsByLogicalPath = preview?.PreviewTextures ?? resourceItems
             .Where(item => string.Equals(item.FileExtension, "dtx", StringComparison.OrdinalIgnoreCase))
             .Select(item => (Item: item, LogicalPath: GetLogicalTextureResourcePath(GetModelResourcePath(item))))
             .Where(pair => pair.LogicalPath.Length > 0)
@@ -4229,8 +4231,13 @@ internal static partial class LithTechModelTextureConfigIndex
                 group => group.Select(pair => pair.Item).ToArray(),
                 StringComparer.OrdinalIgnoreCase);
         IReadOnlyDictionary<uint, IReadOnlyList<string>> weaponPreviewContextsByItemId =
-            BuildWeaponPreviewContextsByItemId(crossFireScriptItems);
-        var verifiedTexturePathCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            preview?.PreviewContexts ?? BuildWeaponPreviewContextsByItemId(crossFireScriptItems);
+        if (preview != null)
+        {
+            preview.PreviewTextures = textureItemsByLogicalPath;
+            preview.PreviewContexts = weaponPreviewContextsByItemId;
+        }
+        var verifiedTexturePathCache = preview?.PreviewVerifiedTextures ?? new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         // Keep small slot summaries after the mesh documents have been evicted.
         var usedSlotsByCopy = new Dictionary<ExplorerItem, int[]>(ReferenceEqualityComparer.Instance);
         var verifiedCftModelCopyHashCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
@@ -4238,7 +4245,10 @@ internal static partial class LithTechModelTextureConfigIndex
         foreach (TextureConfigItem configItem in configItems.Where(configItem =>
                      string.Equals(Path.GetExtension(configItem.Path), ".cft", StringComparison.OrdinalIgnoreCase)))
         {
-            IEnumerable<CftModelTextureMapping> cftMappings = ReadCftMappings(configItem.Item, preview)
+            var sourceRows = preview != null && modelScopePaths != null
+                ? PreviewRows(preview, configItem, modelScopePaths)
+                : ReadCftMappings(configItem.Item, preview);
+            IEnumerable<CftModelTextureMapping> cftMappings = sourceRows
                 .SelectMany(mapping => ExpandVerifiedCftDeclaredModelPathAlias(
                     configItem.Path,
                     mapping,
@@ -4989,55 +4999,48 @@ internal static partial class LithTechModelTextureConfigIndex
 
         var ltcMappingCache = preview?.PreviewLtc?.GetAwaiter().GetResult() ?? ReadLtcMappings(ltcItems, parallel: false);
 
-        var ltcWeaponIndexIds = new HashSet<uint>();
-        foreach (CrossFireLtcModelTextureMapping mapping in ltcMappingCache.Values.SelectMany(mappings => mappings))
-        {
-            foreach (string identityAlias in mapping.IdentityAliases)
-            {
-                const string weaponIndexPrefix = "WeaponIndex:";
-                if (identityAlias.StartsWith(weaponIndexPrefix, StringComparison.OrdinalIgnoreCase) &&
-                    uint.TryParse(
-                        identityAlias[weaponIndexPrefix.Length..],
-                        NumberStyles.None,
-                        CultureInfo.InvariantCulture,
-                        out uint weaponIndex))
-                {
-                    ltcWeaponIndexIds.Add(weaponIndex);
-                }
-            }
-        }
-
-        (CrossFireWeaponPreviewItemAliasIndex itemAliases, IReadOnlyList<WeaponPreviewSkinAsset> weaponPreviewSkinAssets) =
-            BuildWeaponPreviewItemAliases(
-                crossFireScriptItems,
-                ltcWeaponIndexIds,
-                ltcMappingCache.Values,
-                modelItemsByPlayerViewRolePath);
+        var catalog = preview?.PreviewAliasCatalog ?? BuildPreviewAliasCatalog(crossFireScriptItems, ltcMappingCache.Values);
+        if (preview != null) preview.PreviewAliasCatalog = catalog;
+        var weaponPreviewSkinAssets = catalog.Skins;
+        var itemAliases = AddNameVerifiedWeaponPreviewSkinAliases(catalog.Aliases, catalog.Skins,
+            catalog.Models, catalog.Ids, ltcMappingCache.Values, modelItemsByPlayerViewRolePath);
         Dictionary<string, Dictionary<string, LtcPhysicalModelTextureBinding>> ltcPhysicalBindingAliases =
             BuildLtcPhysicalBindingAliases(
                 ltcItems,
                 ltcMappingCache,
                 modelItemsByPath,
-                GetAvailableLogicalLtbModelPaths(modelResourceItems),
+                preview?.PreviewLogicalPaths ?? GetAvailableLogicalLtbModelPaths(modelResourceItems),
                 resourcePaths,
                 texturePathsByBaseName,
-                decodedModels);
+                decodedModels, preview);
         var weaponIdentityContextAliasesByLtc = new Dictionary<
             string,
             IReadOnlyDictionary<string, IReadOnlyList<string>>>(StringComparer.OrdinalIgnoreCase);
+        var scopedLtcRows = new Dictionary<string, IReadOnlyList<CrossFireLtcModelTextureMapping>>(StringComparer.OrdinalIgnoreCase);
+        IReadOnlyList<CrossFireLtcModelTextureMapping> SelectRows(string key)
+        {
+            if (scopedLtcRows.TryGetValue(key, out var selected)) return selected;
+            var rows = ltcMappingCache[key];
+            IReadOnlyList<CrossFireLtcModelTextureMapping> related = rows;
+            selected = rows;
+            if (preview != null && modelScopePaths != null)
+            {
+                if (!preview.PreviewLtcTables.TryGetValue(key, out var table))
+                    preview.PreviewLtcTables.Add(key, table = new PreviewLtcRows(rows));
+                selected = table.Select(modelScopePaths);
+                related = table.Related(selected);
+            }
+            weaponIdentityContextAliasesByLtc.Add(key, BuildWeaponIdentityContextAliases(related, itemAliases));
+            return scopedLtcRows[key] = selected;
+        }
+
         foreach (ExplorerItem ltcItem in ltcItems)
         {
             string cacheKey = ltcItem.ArchiveFile?.Md5 is { Length: > 0 } archiveHash
                 ? "md5:" + archiveHash
                 : NormalizeKey(ltcItem.OutputRelativePath);
-            var mappings = ltcMappingCache[cacheKey];
-
-            if (!weaponIdentityContextAliasesByLtc.TryGetValue(cacheKey, out IReadOnlyDictionary<string, IReadOnlyList<string>>? weaponIdentityContextAliases))
-            {
-                weaponIdentityContextAliases = BuildWeaponIdentityContextAliases(mappings, itemAliases);
-                weaponIdentityContextAliasesByLtc.Add(cacheKey, weaponIdentityContextAliases);
-            }
-
+            var mappings = SelectRows(cacheKey);
+            var weaponIdentityContextAliases = weaponIdentityContextAliasesByLtc[cacheKey];
             foreach (CrossFireLtcModelTextureMapping mapping in mappings)
             {
                 string modelPath = NormalizeExtensionlessModelReference(mapping.ModelReference);
@@ -5280,17 +5283,8 @@ internal static partial class LithTechModelTextureConfigIndex
             string cacheKey = ltcItem.ArchiveFile?.Md5 is { Length: > 0 } archiveHash
                 ? "md5:" + archiveHash
                 : NormalizeKey(ltcItem.OutputRelativePath);
-            if (!ltcMappingCache.TryGetValue(cacheKey, out IReadOnlyList<CrossFireLtcModelTextureMapping>? mappings))
-            {
-                continue;
-            }
-
-            if (!weaponIdentityContextAliasesByLtc.TryGetValue(cacheKey, out IReadOnlyDictionary<string, IReadOnlyList<string>>? weaponIdentityContextAliases))
-            {
-                weaponIdentityContextAliases = BuildWeaponIdentityContextAliases(mappings, itemAliases);
-                weaponIdentityContextAliasesByLtc.Add(cacheKey, weaponIdentityContextAliases);
-            }
-
+            var mappings = SelectRows(cacheKey);
+            var weaponIdentityContextAliases = weaponIdentityContextAliasesByLtc[cacheKey];
             foreach (CrossFireLtcModelTextureMapping mapping in mappings)
             {
                 if (mapping.TextureFieldReferences.Count == 0 ||
@@ -8660,55 +8654,68 @@ internal static partial class LithTechModelTextureConfigIndex
         IReadOnlySet<string> allModelPaths,
         IReadOnlySet<string> resourcePaths,
         IReadOnlyDictionary<string, IReadOnlyList<string>> texturePathsByBaseName,
-        Dictionary<string, LithTechModelDocument?> decodedModels)
+        Dictionary<string, LithTechModelDocument?> decodedModels, TextureConfigIndex? preview)
     {
         var aliases = new Dictionary<string, Dictionary<string, LtcPhysicalModelTextureBinding>>(
             StringComparer.OrdinalIgnoreCase);
-        var unresolvedAliasKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (ExplorerItem ltcItem in ltcItems)
-        {
-            string cacheKey = ltcItem.ArchiveFile?.Md5 is { Length: > 0 } archiveHash
-                ? "md5:" + archiveHash
-                : NormalizeKey(ltcItem.OutputRelativePath);
-            if (!ltcMappingCache.TryGetValue(cacheKey, out IReadOnlyList<CrossFireLtcModelTextureMapping>? mappings))
-            {
-                continue;
-            }
-
-            foreach (CrossFireLtcModelTextureMapping mapping in mappings)
-            {
-                string logicalModelPath = GetLogicalModelResourcePath(NormalizeKey(mapping.ModelReference));
-                if (mapping.IdentityAliases.Count == 0 ||
-                    mapping.TextureFieldReferences.Count == 0 ||
-                    logicalModelPath.Length == 0 || allModelPaths.Contains(logicalModelPath) ||
-                    mapping.TextureFieldReferences.Any(textureReference =>
-                        TryGetLtcPlayerViewTextureOrdinal(mapping.ModelField, textureReference.FieldName, out _)))
-                {
-                    continue;
-                }
-
-                CrossFireLtcTextureFieldReference[] textureReferences = mapping.TextureFieldReferences
-                    .OrderBy(reference => GetLtcTextureFieldOrdinal(reference.FieldName))
-                    .ThenBy(reference => reference.FieldName, StringComparer.OrdinalIgnoreCase)
-                    .ToArray();
-                foreach (CrossFireLtcTextureFieldReference textureReference in textureReferences)
-                {
-                    foreach (string identityAlias in mapping.IdentityAliases.Where(alias => !string.IsNullOrWhiteSpace(alias)))
-                    {
-                        unresolvedAliasKeys.Add(GetLtcPhysicalBindingAliasKey(mapping, textureReference, identityAlias));
-                    }
-                }
-            }
-        }
-
-        foreach (CrossFireLtcModelTextureMapping mapping in ltcMappingCache.Values
+        var unresolvedAliasKeys = preview?.PreviewUnresolvedKeys ?? CollectUnresolvedAliases();
+        var uniqueMappings = preview?.PreviewUniqueMappings ?? ltcMappingCache.Values
                      .SelectMany(mappings => mappings)
                      .DistinctBy(
                          mapping => string.Join(
                              '\u001f',
                              mapping.LegacyDeduplicationKey,
                              string.Join('\u001e', mapping.IdentityAliases)),
-                         StringComparer.OrdinalIgnoreCase))
+                         StringComparer.OrdinalIgnoreCase).ToArray();
+        if (preview != null)
+        {
+            preview.PreviewUnresolvedKeys = unresolvedAliasKeys;
+            preview.PreviewUniqueMappings = uniqueMappings;
+        }
+
+        HashSet<string> CollectUnresolvedAliases()
+        {
+            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ExplorerItem ltcItem in ltcItems)
+            {
+                string cacheKey = ltcItem.ArchiveFile?.Md5 is { Length: > 0 } archiveHash
+                    ? "md5:" + archiveHash
+                    : NormalizeKey(ltcItem.OutputRelativePath);
+                if (!ltcMappingCache.TryGetValue(cacheKey, out IReadOnlyList<CrossFireLtcModelTextureMapping>? mappings))
+                {
+                    continue;
+                }
+
+                foreach (CrossFireLtcModelTextureMapping mapping in mappings)
+                {
+                    string logicalModelPath = GetLogicalModelResourcePath(NormalizeKey(mapping.ModelReference));
+                    if (mapping.IdentityAliases.Count == 0 ||
+                        mapping.TextureFieldReferences.Count == 0 ||
+                        logicalModelPath.Length == 0 || allModelPaths.Contains(logicalModelPath) ||
+                        mapping.TextureFieldReferences.Any(textureReference =>
+                            TryGetLtcPlayerViewTextureOrdinal(mapping.ModelField, textureReference.FieldName, out _)))
+                    {
+                        continue;
+                    }
+
+                    CrossFireLtcTextureFieldReference[] textureReferences = mapping.TextureFieldReferences
+                        .OrderBy(reference => GetLtcTextureFieldOrdinal(reference.FieldName))
+                        .ThenBy(reference => reference.FieldName, StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+                    foreach (CrossFireLtcTextureFieldReference textureReference in textureReferences)
+                    {
+                        foreach (string identityAlias in mapping.IdentityAliases.Where(alias => !string.IsNullOrWhiteSpace(alias)))
+                        {
+                            keys.Add(GetLtcPhysicalBindingAliasKey(mapping, textureReference, identityAlias));
+                        }
+                    }
+                }
+            }
+
+            return keys;
+        }
+
+        foreach (CrossFireLtcModelTextureMapping mapping in uniqueMappings)
         {
             if (mapping.IdentityAliases.Count == 0 ||
                 mapping.TextureFieldReferences.Count == 0 ||
@@ -9123,12 +9130,31 @@ internal static partial class LithTechModelTextureConfigIndex
                !uint.TryParse(identityAlias, NumberStyles.None, CultureInfo.InvariantCulture, out _);
     }
 
-    private static (CrossFireWeaponPreviewItemAliasIndex Aliases, IReadOnlyList<WeaponPreviewSkinAsset> SkinAssets) BuildWeaponPreviewItemAliases(
+    private sealed record PreviewAliasCatalog(CrossFireWeaponPreviewItemAliasIndex Aliases,
+        IReadOnlyList<WeaponPreviewSkinAsset> Skins, IReadOnlyList<CrossFireWeaponModelEntry> Models, IReadOnlySet<uint> Ids);
+
+    private static PreviewAliasCatalog BuildPreviewAliasCatalog(
         IReadOnlyList<ExplorerItem> scriptItems,
-        IReadOnlySet<uint> ltcWeaponIndexIds,
-        IEnumerable<IReadOnlyList<CrossFireLtcModelTextureMapping>> ltcTables,
-        IReadOnlyDictionary<string, ExplorerItem[]> modelItemsByPlayerViewRolePath)
+        IEnumerable<IReadOnlyList<CrossFireLtcModelTextureMapping>> ltcTables)
     {
+        var ltcWeaponIndexIds = new HashSet<uint>();
+        foreach (CrossFireLtcModelTextureMapping mapping in ltcTables.SelectMany(mappings => mappings))
+        {
+            foreach (string identityAlias in mapping.IdentityAliases)
+            {
+                const string weaponIndexPrefix = "WeaponIndex:";
+                if (identityAlias.StartsWith(weaponIndexPrefix, StringComparison.OrdinalIgnoreCase) &&
+                    uint.TryParse(
+                        identityAlias[weaponIndexPrefix.Length..],
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out uint weaponIndex))
+                {
+                    ltcWeaponIndexIds.Add(weaponIndex);
+                }
+            }
+        }
+
         var previews = new List<CrossFireWeaponPreviewEntry>();
         var models = new List<CrossFireWeaponModelEntry>();
         var skinAssets = new List<WeaponPreviewSkinAsset>();
@@ -9174,14 +9200,7 @@ internal static partial class LithTechModelTextureConfigIndex
             ltcWeaponIndexIds,
             ltcWeaponLegacyMappingIndexIds,
             ltcWeaponIndexIdsByLegacyMappingIndex);
-        aliases = AddNameVerifiedWeaponPreviewSkinAliases(
-            aliases,
-            skinAssets,
-            models,
-            ltcWeaponIndexIds,
-            ltcTables,
-            modelItemsByPlayerViewRolePath);
-        return (aliases, skinAssets);
+        return new PreviewAliasCatalog(aliases, skinAssets, models, ltcWeaponIndexIds);
     }
 
     private static CrossFireWeaponPreviewItemAliasIndex AddNameVerifiedWeaponPreviewSkinAliases(
@@ -11363,7 +11382,9 @@ internal static partial class LithTechModelTextureConfigIndex
                 continue;
             }
 
-            foreach (var mapping in ReadCftMappings(configItem.Item, index.PreviewOnly ? index : null))
+            foreach (var mapping in index.PreviewOnly
+                         ? PreviewRows(index, configItem, [targetModelPath])
+                         : ReadCftMappings(configItem.Item, null))
             {
                 if (!mapping.HasTypedRowContext)
                 {
@@ -11411,7 +11432,9 @@ internal static partial class LithTechModelTextureConfigIndex
 
         if (index.PreviewOnly && PreviewBasePath(targetModelPath) is { } basePath)
             scopedModelPaths.Add(basePath);
-        AddPlayerViewTextureModelScopePaths(scopedModelPaths, index.ModelResourceItems);
+        if (index.PreviewOnly)
+            index.PreviewLogicalPaths ??= GetAvailableLogicalLtbModelPaths(index.ModelResourceItems);
+        AddPlayerViewTextureModelScopePaths(scopedModelPaths, index);
         return scopedModelPaths;
     }
 
@@ -11474,13 +11497,14 @@ internal static partial class LithTechModelTextureConfigIndex
 
     private static void AddPlayerViewTextureModelScopePaths(
         HashSet<string> scopedModelPaths,
-        IReadOnlyList<ExplorerItem> modelResourceItems)
+        TextureConfigIndex config)
     {
-        var availableModelPaths = modelResourceItems
+        var availableModelPaths = config.PreviewPaths ?? config.ModelResourceItems
             .Where(item => string.Equals(item.FileExtension, "ltb", StringComparison.OrdinalIgnoreCase))
             .Select(item => NormalizeModelResourcePath(GetModelResourcePath(item)))
             .Where(path => path.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (config.PreviewOnly) config.PreviewPaths = availableModelPaths;
         string[] variantSuffixes = ["_BL", "_GR", "_SP", "_WOMAN_BL", "_WOMAN_GR", "_WOMAN_SP"];
 
         foreach (string seedPath in scopedModelPaths.ToArray())
@@ -13076,6 +13100,17 @@ internal static partial class LithTechModelTextureConfigIndex
         public bool PreviewOnly { get; init; }
         public Task<Dictionary<string, IReadOnlyList<CrossFireLtcModelTextureMapping>>>? PreviewLtc { get; set; }
         public Dictionary<ExplorerItem, IReadOnlyList<CftModelTextureMapping>> PreviewCft { get; } = new();
+        public Dictionary<ExplorerItem, ILookup<string, int>> PreviewRowNumbers { get; } = new();
+        public ILookup<string, int>? PreviewModelNumbers { get; set; }
+        public Dictionary<string, bool> PreviewVerifiedTextures { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, ExplorerItem[]>? PreviewTextures { get; set; }
+        public IReadOnlyDictionary<uint, IReadOnlyList<string>>? PreviewContexts { get; set; }
+        public Dictionary<string, PreviewLtcRows> PreviewLtcTables { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string>? PreviewUnresolvedKeys { get; set; }
+        public CrossFireLtcModelTextureMapping[]? PreviewUniqueMappings { get; set; }
+        public PreviewAliasCatalog? PreviewAliasCatalog { get; set; }
+        public HashSet<string>? PreviewLogicalPaths { get; set; }
+        public HashSet<string>? PreviewPaths { get; set; }
         public ModelTextureSlotDictionary? ModelTextureSlotDictionary { get; set; }
         public Dictionary<string, ModelTextureSlotDictionary> ScopedModelTextureSlotDictionaries { get; } =
             new(StringComparer.OrdinalIgnoreCase);
