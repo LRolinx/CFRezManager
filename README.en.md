@@ -442,6 +442,12 @@ dotnet run --project .\CFRezManager.csproj -- --decode-cfg --root "C:\Extracted\
 - `--scan-cfg`: scan CFG files, extract texture references, and write TXT/CSV reports.
 - `--decode-cfg`: retry failed CFG files, export recovered text or binary previews, and classify high-entropy configs.
 
+## v1.3.0 Changes
+
+- Preview skeletal animation on supported skinned v25 LTB models. The viewer binds the first compatible motion library and starts playback. Scrub the timeline or cycle through clips and models.
+- Send models to a new Blender window or append them to the current scene. Supported LTB files include bones, skin weights and animations.
+- OBJ export keeps the model and warns about missing textures. Scrolling through LTB search results now defers thumbnail rendering.
+
 ## v1.2.10 Changes
 
 - WAV, WAVE, MP3 and OGG exports now remove LZMA compression by default. Fixed OGG codec detection.

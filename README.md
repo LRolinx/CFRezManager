@@ -446,6 +446,12 @@ dotnet run --project .\CFRezManager.csproj -- --decode-cfg --root "C:\Extracted\
 - `--scan-cfg`：扫描 CFG，提取贴图引用，输出 TXT/CSV 报告。
 - `--decode-cfg`：重试失败 CFG，导出可还原文本或二进制预览图，并分类高熵配置。
 
+## v1.3.0 更新
+
+- 支持预览带蒙皮的 LTB v25 骨骼动画。自动绑定第一份兼容的动作库并循环播放，可拖动时间轴、切换动作和模型。
+- 支持将模型发送到 Blender 新窗口或追加到当前场景。兼容的 LTB 可导入骨架、蒙皮权重和动画。
+- OBJ 导出缺少贴图时保留模型并提示检查其他 REZ 包。优化 LTB 搜索结果滚动和缩略图加载。
+
 ## v1.2.10 更新
 
 - WAV、WAVE、MP3 和 OGG 默认解开 LZMA 压缩后导出，修复 OGG 编码识别问题。

@@ -1,5 +1,7 @@
 # LTB structure audit
 
+[CF Rez Manager v1.3.0](../../README.en.md#v130-changes)
+
 The [model viewer](../../README.en.md#model-preview-controls) automatically plays supported skeletal tracks and selects the first compatible declared motion file in path order. Switching models starts a fresh library search for the selected model. A shared root name alone does not establish compatibility.
 
 The [Blender import](../../README.en.md#import-into-blender) uses the same channel encodings as this audit. Node blend masks in weight-sets.tsv are separate from vertex weights. The Blender bridge only links explicitly selected child libraries.
