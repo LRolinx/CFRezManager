@@ -2,7 +2,7 @@
 
 [CF Rez Manager](../../README.en.md)
 
-The [model viewer](../../README.en.md#features) binds the first compatible library in path order and automatically plays the first animated clip. The model buttons follow the browser list captured when the viewer opened. These texture-context checks do not select a motion version.
+The [model viewer](../../README.en.md#features) binds the first compatible library in path order and automatically plays the first animated clip. The model buttons follow the browser list captured when the viewer opened. The viewer uses model and slot mappings without choosing an arbitrary character context. These checks do not select a motion version.
 
 Run the optional Blender check against a generated fixture folder containing `row-0-GR.obj` and `missing.obj`. It tests both entry points, preservation of existing objects, UVs, packed images and missing resources. For native animation tests see [NativeSkinCheck](../NativeSkinCheck/README.md).
 

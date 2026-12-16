@@ -32,6 +32,7 @@ internal static class PreviewTool
             LithTechModelTextureLoader.CreateLocalResolver(path));
         window.ConfigureNavigation(models, current, FormatModelInfo,
             (item, doc) => NearbyMotions(item.SourcePath, doc.NativeChildModels));
+        window.ConfigureLocalTextures(path);
         return window;
     }
 

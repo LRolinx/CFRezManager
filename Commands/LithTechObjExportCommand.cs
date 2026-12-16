@@ -701,6 +701,9 @@ internal static class LithTechObjExportCommand
     }
 
     internal static void LoadAllArchives(ExplorerItem rootItem)
+        => LoadArchives(rootItem, false);
+
+    internal static void LoadArchives(ExplorerItem rootItem, bool skipUnreadable)
     {
         var archives = new List<ExplorerItem>();
         CollectArchiveItems(rootItem, archives);
@@ -712,8 +715,15 @@ internal static class LithTechObjExportCommand
 
         Parallel.ForEach(archives, options, archive =>
         {
-            LoadContainerChildren(archive);
-            LoadAllRezDirectories(archive);
+            try
+            {
+                LoadContainerChildren(archive);
+                LoadAllRezDirectories(archive);
+            }
+            catch (Exception ex) when (skipUnreadable && ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                System.Diagnostics.Debug.WriteLine(ex);
+            }
         });
     }
 

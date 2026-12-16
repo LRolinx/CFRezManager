@@ -62,9 +62,12 @@ public partial class ModelPreviewWindow : Window
         LithTechModelDocument renderDocument = animate && document.VertexCount <= 120_000 && document.TriangleCount <= 80_000
             ? document : LithTechThumbnailGeometryReducer.ReduceForInteractivePreview(document);
         var updates = new List<Action<LithTechNativePose?>>();
+        _pendingTextures.Clear();
         var scene = LithTechModelSceneBuilder.CreateScene(renderDocument, textureResolver,
-            renderDocument.NativeAnimations.Count > 0 || renderDocument.NativeChildModels.Count > 0 ? updates : null);
+            renderDocument.NativeAnimations.Count > 0 || renderDocument.NativeChildModels.Count > 0 ? updates : null,
+            _pendingTextures);
 
+        _textureLoad?.Cancel();
         _version++;
         Pause();
         _playbackReady = false;
@@ -141,6 +144,7 @@ public partial class ModelPreviewWindow : Window
                 SetMotionSource(item, model);
                 DisplayModel(item.Name, model, _formatInfo?.Invoke(model), LithTechModelTextureLoader.CreateResolver(item));
                 _modelIndex = index;
+                LoadTextures(item);
                 return;
             }
             PreviewInfoText.Text = LocalizedText.T("NoOtherModel");
@@ -280,6 +284,7 @@ public partial class ModelPreviewWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        _textureLoad?.Cancel();
         _timer.Stop();
         EndFreeLook();
         StopMovementRendering();

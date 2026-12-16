@@ -17,7 +17,8 @@ internal static class LithTechModelSceneBuilder
     ];
 
     public static Model3DGroup CreateScene(LithTechModelDocument document, Func<string, ImageSource?>? textureResolver = null,
-        List<Action<LithTechNativePose?>>? poseUpdates = null)
+        List<Action<LithTechNativePose?>>? poseUpdates = null,
+        List<(LithTechMesh Mesh, GeometryModel3D Geometry)>? pendingTextures = null)
     {
         var scene = new Model3DGroup();
         scene.Children.Add(new AmbientLight(MediaColor.FromRgb(0x64, 0x6C, 0x78)));
@@ -42,11 +43,15 @@ internal static class LithTechModelSceneBuilder
             {
                 BackMaterial = material
             };
+            bool pending = pendingTextures != null && sourceMesh.HasTextureCoordinates &&
+                material is DiffuseMaterial { Brush: SolidColorBrush } &&
+                (sourceMesh.TextureSlotIndices is { Count: > 0 } || !string.IsNullOrWhiteSpace(sourceMesh.TexturePath));
+            if (pending) pendingTextures!.Add((sourceMesh, geometry));
             if (poseUpdates is not null && sourceMesh.NativeSkinning is { IsDecoded: true } skin)
             {
                 poseUpdates.Add(CreatePoseUpdate(geometry, sourceMesh, skin, bounds, scale));
             }
-            else if (geometry.CanFreeze)
+            else if (!pending && geometry.CanFreeze)
             {
                 geometry.Freeze();
             }
@@ -55,7 +60,7 @@ internal static class LithTechModelSceneBuilder
             meshIndex++;
         }
 
-        if (poseUpdates is null && scene.CanFreeze)
+        if (poseUpdates is null && pendingTextures is not { Count: > 0 } && scene.CanFreeze)
         {
             scene.Freeze();
         }
@@ -125,6 +130,11 @@ internal static class LithTechModelSceneBuilder
             }
         }
 
+        return CreateMaterial(texture, meshIndex);
+    }
+
+    internal static Material CreateMaterial(ImageSource? texture, int meshIndex)
+    {
         System.Windows.Media.Brush brush;
         if (texture is not null)
         {

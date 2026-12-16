@@ -9,6 +9,7 @@ CF Rez Manager lets you browse, search, extract and repack LithTech and CrossFir
 - Search across archives, preview images and animated sprites, and play audio and individual FMOD BANK tracks.
 - Inspect CFT tables and export them to XLSX. Extract original files or convert supported textures to PNG.
 - Preview 3D models and maps. Export models as OBJ with materials and available textures.
+- LTB previews load textures in the background across REZ archives using model paths and material slots. Unmatched parts keep their solid colors.
 - Play skeletal animations on supported LTB models. The viewer loads the first compatible motion library. Use the timeline to scrub, the arrows to switch clips and the buttons beside Reset to switch models.
 - Send models to Blender with supported skeletons, skin weights and animations.
 

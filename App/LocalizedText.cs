@@ -23,6 +23,8 @@ internal static class LocalizedText
             ["ModelIncompatible"] = ("动作库与当前模型的骨骼或动作绑定不匹配。", "The skeleton or animation bindings do not match this model."),
             ["ModelSearching"] = ("查找中…", "Searching…"),
             ["ModelAnimationUnavailable"] = ("动画不可用", "Animation unavailable"),
+            ["ModelTexturesLoading"] = ("正在加载贴图…", "Loading textures…"),
+            ["ModelTexturesMissing"] = ("部分贴图未匹配", "Some textures unavailable"),
             ["PreviewUnsupportedFile"] = ("无法预览此文件。", "Cannot preview this file."),
             ["PreviewUnsupportedFileName"] = ("无法预览此文件: {0}", "Cannot preview this file: {0}"),
             ["PreviewModelDecodeFailedFileName"] = ("无法解码模型: {0}", "Cannot decode model: {0}"),

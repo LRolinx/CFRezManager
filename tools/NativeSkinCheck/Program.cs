@@ -253,13 +253,24 @@ static class Program
     static void CheckPlayback()
     {
         var document = Decode(MakeAnimation(2));
-        var window = new ModelPreviewWindow("animated", document);
+        var source = document.Meshes.Single();
+        var uv = source.Vertices.Select((_, i) => new LithTechVector2(i % 2, i / 2 % 2)).ToArray();
+        document = document with { Meshes = [source with
+        {
+            TexturePath = "fixture.png", TextureCoordinates = uv, TextureCoordinateSets = [uv]
+        }] };
+        var image = System.Windows.Media.Imaging.BitmapSource.Create(1, 1, 96, 96,
+            System.Windows.Media.PixelFormats.Bgra32, null, new byte[] { 10, 60, 150, 255 }, 4);
+        image.Freeze();
+        var window = new ModelPreviewWindow("animated", document, textureResolver: path => path == "fixture.png" ? image : null);
         var clips = (ComboBox)window.FindName("ClipBox");
         var slider = (Slider)window.FindName("Timeline");
         var play = (Button)window.FindName("PlayButton");
         var visual = (ModelVisual3D)((Viewport3D)window.FindName("ModelViewport")).Children[0];
         var scene = (Model3DGroup)visual.Content;
-        var mesh = (MeshGeometry3D)scene.Children.OfType<GeometryModel3D>().Single().Geometry;
+        var geometry = scene.Children.OfType<GeometryModel3D>().Single();
+        var mesh = (MeshGeometry3D)geometry.Geometry;
+        var initialUvs = mesh.TextureCoordinates.ToArray();
         Check("preview exposes rest and clip", clips.Items.Count == 2 && slider.Maximum == 50 && play.IsEnabled);
         var pausedLabel = play.Content;
         window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
@@ -274,6 +285,10 @@ static class Program
         var end = mesh.Positions[0];
         Check("timeline interpolates skinned positions", start != end && (middle - start - (end - start) * .5).Length < .0001);
         Check("timeline preserves camera framing", visual.Transform.Value == view);
+        Check("animation preserves texture coordinates", initialUvs.Length == mesh.Positions.Count &&
+            mesh.TextureCoordinates.SequenceEqual(initialUvs));
+        Check("animation preserves front and back texture", geometry.Material == geometry.BackMaterial &&
+            geometry.Material is DiffuseMaterial { Brush: System.Windows.Media.ImageBrush brush } && brush.ImageSource == image);
         play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check("play at end restarts clip", slider.Value == 0);
         clips.SelectedIndex = 0;

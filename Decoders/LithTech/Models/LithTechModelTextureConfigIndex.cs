@@ -320,6 +320,27 @@ internal static class LithTechModelTextureConfigIndex
         };
     }
 
+    internal static Func<string, int, string?> CreatePreviewSlotResolver(ExplorerItem root)
+    {
+        // A missing preview slot must not trigger the exporter's full catalog scan.
+        var index = BuildIndex(root) with { PreviewOnly = true };
+        return (reference, slot) =>
+        {
+            string path = NormalizeModelResourcePath(reference);
+            if (!IsKnownModelPathRoot(path) || slot is < 0 or > MaxTextureSlotIndex) return null;
+            var dictionary = GetModelTextureSlotDictionary(index, path);
+            if (dictionary.ByModelPath.TryGetValue(path, out var direct) && direct.TryGetValue(slot, out var texture))
+                return texture;
+            if (dictionary.WeaponPreviewVariantByModelPath.TryGetValue(path, out var variant) && variant.TryGetValue(slot, out texture))
+                return texture;
+            var inferred = ResolveInferredModelTextureSlot(index, path, slot);
+            if (inferred.Count > 0) return inferred.Count == 1 ? inferred[0] : null;
+            if (dictionary.MotionParentSlotByModelPath.TryGetValue(path, out var parent) && parent.TryGetValue(slot, out texture))
+                return texture;
+            return ResolveMeshNameDerivedModelTextureSlot(index, path, slot).SingleOrDefault();
+        };
+    }
+
     public static Func<string, int, IReadOnlyList<string>>? CreateTextureSlotResolver(ExplorerItem root)
     {
         TextureConfigIndex index = TextureConfigIndexCache.GetValue(root, BuildIndex);
@@ -11315,7 +11336,7 @@ internal static class LithTechModelTextureConfigIndex
                 index.ModelPathsByBaseName,
                 index.TexturePathsByBaseName,
                 modelScopePaths);
-            if (!HasScopedModelTextureSlotEvidence(scoped, modelPath))
+            if (!index.PreviewOnly && !HasScopedModelTextureSlotEvidence(scoped, modelPath))
             {
                 return GetModelTextureSlotDictionary(index);
             }
@@ -13076,6 +13097,7 @@ internal static class LithTechModelTextureConfigIndex
         public ModelTextureDictionary? ModelTextureDictionary { get; set; }
         public object ModelTextureSlotDictionarySync { get; } = new();
         public bool ModelTextureSlotDictionaryBuilt { get; set; }
+        public bool PreviewOnly { get; init; }
         public ModelTextureSlotDictionary? ModelTextureSlotDictionary { get; set; }
         public Dictionary<string, ModelTextureSlotDictionary> ScopedModelTextureSlotDictionaries { get; } =
             new(StringComparer.OrdinalIgnoreCase);

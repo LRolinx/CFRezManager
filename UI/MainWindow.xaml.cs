@@ -1367,6 +1367,7 @@ public partial class MainWindow : Window
                 var models = ContentsList.Items.OfType<ExplorerItem>().Where(x => x.IsModelPreviewCandidate).ToList();
                 window.ConfigureNavigation(models, item, FormatModelInfo,
                     root is null ? null : (_, model) => FindMotionFiles(root, model.NativeChildModels));
+                if (root is not null) window.ConfigureTextures(root);
                 window.Show();
                 SetStatus("ModelPreviewOpened", item.Name);
             }
