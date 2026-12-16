@@ -16,7 +16,8 @@ internal static class LithTechModelSceneBuilder
         MediaColor.FromRgb(0x78, 0xD3, 0xD5)
     ];
 
-    public static Model3DGroup CreateScene(LithTechModelDocument document, Func<string, ImageSource?>? textureResolver = null)
+    public static Model3DGroup CreateScene(LithTechModelDocument document, Func<string, ImageSource?>? textureResolver = null,
+        List<Action<LithTechNativePose?>>? poseUpdates = null)
     {
         var scene = new Model3DGroup();
         scene.Children.Add(new AmbientLight(MediaColor.FromRgb(0x64, 0x6C, 0x78)));
@@ -41,7 +42,11 @@ internal static class LithTechModelSceneBuilder
             {
                 BackMaterial = material
             };
-            if (geometry.CanFreeze)
+            if (poseUpdates is not null && sourceMesh.NativeSkinning is { IsDecoded: true } skin)
+            {
+                poseUpdates.Add(CreatePoseUpdate(geometry, sourceMesh, skin, bounds, scale));
+            }
+            else if (geometry.CanFreeze)
             {
                 geometry.Freeze();
             }
@@ -50,12 +55,55 @@ internal static class LithTechModelSceneBuilder
             meshIndex++;
         }
 
-        if (scene.CanFreeze)
+        if (poseUpdates is null && scene.CanFreeze)
         {
             scene.Freeze();
         }
 
         return scene;
+    }
+
+    private static Action<LithTechNativePose?> CreatePoseUpdate(GeometryModel3D geometry, LithTechMesh source,
+        LithTechSkinBinding skin, Bounds bounds, double scale)
+    {
+        var mesh = ((MeshGeometry3D)geometry.Geometry).Clone();
+        var vertices = source.Vertices.ToList();
+        var bindings = skin.Vertices.ToList();
+        foreach (var (corner, binding) in skin.CornerOverrides)
+        {
+            int original = source.TriangleIndices[corner];
+            mesh.TriangleIndices[corner] = vertices.Count;
+            mesh.Positions.Add(mesh.Positions[original]);
+            if (mesh.TextureCoordinates.Count > 0) mesh.TextureCoordinates.Add(mesh.TextureCoordinates[original]);
+            vertices.Add(source.Vertices[original]);
+            bindings.Add(binding);
+        }
+        geometry.Geometry = mesh;
+        Point3DCollection rest = mesh.Positions;
+        rest.Freeze();
+        return pose =>
+        {
+            if (pose is null)
+            {
+                mesh.Positions = rest;
+                return;
+            }
+            var positions = new Point3DCollection(vertices.Count);
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                var binding = bindings[i];
+                if (binding.Weight0 == 0 && binding.Weight1 == 0 && binding.Weight2 == 0 && binding.Weight3 == 0)
+                {
+                    positions.Add(rest[i]);
+                    continue;
+                }
+                var p = LithTechPoseEvaluator.SkinVertex(vertices[i], binding, pose.SkinTransforms);
+                positions.Add(new Point3D((p.X - bounds.CenterX) * scale, (p.Y - bounds.CenterY) * scale,
+                    (p.Z - bounds.CenterZ) * scale));
+            }
+            positions.Freeze();
+            mesh.Positions = positions;
+        };
     }
 
     private static Material CreateMaterial(

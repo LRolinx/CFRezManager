@@ -10,6 +10,17 @@ public sealed record LithTechAnimationBinding(int ChildIndex, int Index, string 
 
 public sealed class LithTechAnimation
 {
+    internal static bool MatchesChild(LithTechModelDocument model, LithTechModelDocument motion, int child)
+    {
+        var a = model.NativeSkeleton!;
+        var b = motion.NativeSkeleton!;
+        if (a.Count < 2 || a.Count != b.Count || !a.Zip(b).All(pair =>
+            pair.First.Index == pair.Second.Index && pair.First.ParentIndex == pair.Second.ParentIndex &&
+            pair.First.Name.Equals(pair.Second.Name, StringComparison.OrdinalIgnoreCase))) return false;
+        var bindings = model.NativeAnimationBindings.Where(x => x.ChildIndex == child).ToArray();
+        return bindings.Length == 0 || bindings.Select(x => x.Name).SequenceEqual(motion.NativeAnimations.Select(x => x.Name));
+    }
+
     internal readonly record struct Track(Vector3[] Positions, Quaternion[] Rotations);
     private readonly Track[] tracks;
 

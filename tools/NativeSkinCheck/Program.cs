@@ -4,6 +4,10 @@ using System.Reflection;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Media3D;
+using Quaternion = System.Numerics.Quaternion;
 
 static class Program
 {
@@ -17,6 +21,7 @@ static class Program
         if (!(bool)method.Invoke(null, args)!) throw new InvalidDataException((string?)args[^1]);
         return (LithTechModelDocument)args[^2]!;
     }
+    [STAThread]
     static int Main(string[] args)
     {
         string output = "artifacts/native-skin-check", resources = "", poses = ""; bool vertices = false;
@@ -36,6 +41,7 @@ static class Program
     }
     static void RunChecks()
     {
+        CheckPlayback();
         for (int mode = 0; mode < 4; mode++)
         {
             var bytes = MakeAnimation(mode);
@@ -244,6 +250,35 @@ static class Program
         w.Write(0u); w.Write(1u); w.Write(0u); w.Write(0u); w.Write(0u);
         return new(output.ToArray(), nodes, firstWeight, secondWeight, boneOffset, endOffset, vertexOffset, paletteIndex, remapOffset, effector, secondNode, thirdNode, pieceCountOffset, skeletonStart);
     }
+    static void CheckPlayback()
+    {
+        var document = Decode(MakeAnimation(2));
+        var window = new ModelPreviewWindow("animated", document);
+        var clips = (ComboBox)window.FindName("ClipBox");
+        var slider = (Slider)window.FindName("Timeline");
+        var play = (Button)window.FindName("PlayButton");
+        var visual = (ModelVisual3D)((Viewport3D)window.FindName("ModelViewport")).Children[0];
+        var scene = (Model3DGroup)visual.Content;
+        var mesh = (MeshGeometry3D)scene.Children.OfType<GeometryModel3D>().Single().Geometry;
+        Check("preview exposes rest and clip", clips.Items.Count == 2 && slider.Maximum == 50 && play.IsEnabled);
+        var start = mesh.Positions[0];
+        var view = visual.Transform.Value;
+        slider.Value = 25;
+        var middle = mesh.Positions[0];
+        slider.Value = 50;
+        var end = mesh.Positions[0];
+        Check("timeline interpolates skinned positions", start != end && (middle - start - (end - start) * .5).Length < .0001);
+        Check("timeline preserves camera framing", visual.Transform.Value == view);
+        play.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check("play at end restarts clip", slider.Value == 0);
+        clips.SelectedIndex = 0;
+        Check("rest stops playback and restores vertices", !play.IsEnabled && mesh.Positions[0] != start);
+        window.Close();
+        var plain = new ModelPreviewWindow("static", Decode(Make().Data));
+        Check("static preview hides playback", ((Border)plain.FindName("MotionBar")).Visibility == Visibility.Collapsed);
+        plain.Close();
+    }
+
     static byte[] MakeAnimation(int mode)
     {
         var data = Make().Data;

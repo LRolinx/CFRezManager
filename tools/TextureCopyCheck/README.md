@@ -1,5 +1,7 @@
 # Texture copy checks
 
+The [model viewer](../../README.en.md#model-preview-controls) updates vertex positions during playback while retaining the existing mesh materials and UVs.
+
 The [Blender check](../CharacterArmCheck/README.md) verifies that exported images are packed and missing textures leave geometry importable.
 
 

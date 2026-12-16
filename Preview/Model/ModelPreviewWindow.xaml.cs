@@ -42,7 +42,12 @@ public partial class ModelPreviewWindow : Window
         MaxWidth = Math.Max(MinWidth, workArea.Width - 80);
         MaxHeight = Math.Max(MinHeight, workArea.Height - 80);
 
-        LithTechModelDocument renderDocument = LithTechThumbnailGeometryReducer.ReduceForInteractivePreview(document);
+        _document = document;
+        bool animate = document.NativeSkeleton is { Count: > 0 } &&
+            (document.NativeAnimations.Count > 0 || document.NativeChildModels.Count > 0) &&
+            document.Meshes.Any(m => m.NativeSkinning is { IsDecoded: true });
+        LithTechModelDocument renderDocument = animate && document.VertexCount <= 120_000 && document.TriangleCount <= 80_000
+            ? document : LithTechThumbnailGeometryReducer.ReduceForInteractivePreview(document);
         ModelViewport.Camera = _camera;
         BuildScene(renderDocument, textureResolver);
 
@@ -50,12 +55,19 @@ public partial class ModelPreviewWindow : Window
         UpdateCamera();
 
         PreviewInfoText.Text = FormatDisplayInfo(document, renderDocument, modelInfo);
+        if (_updates.Count > 0) InitializePlayback();
+        else if (animate || document.NativeAnimationError is not null)
+        {
+            PreviewInfoText.Text = LocalizedText.T("ModelAnimationUnavailable") + " · " + PreviewInfoText.Text;
+            PreviewInfoText.ToolTip = document.NativeAnimationError;
+        }
         Title = $"{fileName} - {document.Name}";
     }
 
     private void BuildScene(LithTechModelDocument document, Func<string, ImageSource?>? textureResolver)
     {
-        ModelViewport.Children.Add(new ModelVisual3D { Content = LithTechModelSceneBuilder.CreateScene(document, textureResolver) });
+        ModelViewport.Children.Add(new ModelVisual3D { Content = LithTechModelSceneBuilder.CreateScene(document, textureResolver,
+            document.NativeAnimations.Count > 0 || document.NativeChildModels.Count > 0 ? _updates : null) });
     }
 
     private void UpdateCamera()
@@ -119,6 +131,12 @@ public partial class ModelPreviewWindow : Window
 
     private void ModelViewport_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        if (e.Key == Key.Space && PlayButton.IsEnabled && MotionBar.IsVisible)
+        {
+            if (!e.IsRepeat) TogglePlayback();
+            e.Handled = true;
+            return;
+        }
         if (e.Key == Key.Escape)
         {
             EndFreeLook();
@@ -158,6 +176,7 @@ public partial class ModelPreviewWindow : Window
 
     private void ResetViewButton_Click(object sender, RoutedEventArgs e)
     {
+        FitPose();
         ResetCameraState();
         UpdateCamera();
         if (_isFreeLookActive)
@@ -174,6 +193,8 @@ public partial class ModelPreviewWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _closed = true;
+        _timer.Stop();
         EndFreeLook();
         StopMovementRendering();
         base.OnClosed(e);

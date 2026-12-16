@@ -110,7 +110,7 @@ internal static class PreviewTool
 
             if (LithTechModelDecoder.IsCandidate(extension))
             {
-                if (LithTechModelDecoder.TryDecode(data, fileName, extension, out LithTechModelDocument? modelDocument, out string? modelError) &&
+                if (LithTechModelDecoder.TryDecodeForPreview(data, fileName, extension, out LithTechModelDocument? modelDocument, out string? modelError) &&
                     modelDocument is not null)
                 {
                     window = new ModelPreviewWindow(

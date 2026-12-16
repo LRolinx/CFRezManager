@@ -1423,7 +1423,7 @@ public sealed class ExplorerItem : INotifyPropertyChanged
                 return worldDocument;
             }
 
-            return LithTechModelDecoder.TryDecode(data, Name, extension, out LithTechModelDocument? document, out _)
+            return LithTechModelDecoder.TryDecodeForPreview(data, Name, extension, out LithTechModelDocument? document, out _)
                 ? document
                 : null;
         }

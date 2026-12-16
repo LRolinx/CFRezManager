@@ -10,6 +10,14 @@ internal static class LocalizedText
         new Dictionary<string, (string Chinese, string English)>
         {
             ["PreviewFailedTitle"] = ("预览失败", "Preview failed"),
+            ["ModelRest"] = ("绑定姿势", "Bind pose"),
+            ["ModelLibrary"] = ("动作库", "Motions"),
+            ["ModelLocalMotion"] = ("打开 LTB…", "Open LTB…"),
+            ["ModelEmbedded"] = ("内嵌动作", "Embedded"),
+            ["ModelNoLibrary"] = ("当前目录未找到声明的动作库", "No declared motion file in this directory"),
+            ["ModelIncompatible"] = ("动作库与当前模型的骨骼或动作绑定不匹配。", "The skeleton or animation bindings do not match this model."),
+            ["ModelSearching"] = ("查找中…", "Searching…"),
+            ["ModelAnimationUnavailable"] = ("动画不可用", "Animation unavailable"),
             ["PreviewUnsupportedFile"] = ("无法预览此文件。", "Cannot preview this file."),
             ["PreviewUnsupportedFileName"] = ("无法预览此文件: {0}", "Cannot preview this file: {0}"),
             ["PreviewModelDecodeFailedFileName"] = ("无法解码模型: {0}", "Cannot decode model: {0}"),

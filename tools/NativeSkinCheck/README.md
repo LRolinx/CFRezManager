@@ -1,5 +1,7 @@
 # Native LTB skin checks
 
+Six WPF checks cover the clip list, interpolated vertex motion, stable framing, restart, bind-pose restoration and static fallback. The test window stays off screen.
+
 The [Blender import](../../README.en.md#import-into-blender) uses the native skeleton and weights alongside the OBJ material data. The optional pose audit compares live samples with every channel key in the report.
 
 
@@ -15,7 +17,7 @@ Run on Windows with the .NET 8 SDK:
 dotnet run --project tools/NativeSkinCheck -c Release
 ```
 
-The tool runs 102 checks without game files and writes `artifacts/native-skin-check/checks.tsv`. The original 63 cover direct draws, rigid effectors, global/remapped matrix palettes, slot 255 and node indices above 255, overlapping vertex ranges, per-corner overrides, unused vertices, multiple streams, raw/implicit weights and invalid ranges or skeletons. Another 27 cover native pose transforms and CPU skinning. Twelve check compression modes 0–3, key events, binding translation and truncated data. Ordinary geometry, UV sets, texture slots and render-style indices must remain unchanged. The shared texture mapper scopes CFT/LTC work to a requested model and reuses agreed slot layouts per physical group. The release workflow runs these checks before packaging.
+The tool runs 108 checks without game files and writes `artifacts/native-skin-check/checks.tsv`. The original 63 cover direct draws, rigid effectors, global/remapped matrix palettes, slot 255 and node indices above 255, overlapping vertex ranges, per-corner overrides, unused vertices, multiple streams, raw/implicit weights and invalid ranges or skeletons. Another 27 cover native pose transforms and CPU skinning. Twelve check compression modes 0–3, key events, binding translation and truncated data. Ordinary geometry, UV sets, texture slots and render-style indices must remain unchanged. The shared texture mapper scopes CFT/LTC work to a requested model and reuses agreed slot layouts per physical group. The release workflow runs these checks before packaging.
 
 ## Inspect a resource snapshot
 

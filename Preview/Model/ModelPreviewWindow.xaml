@@ -35,6 +35,32 @@
             </Grid>
         </Border>
 
+        <Border x:Name="MotionBar" Visibility="Collapsed" DockPanel.Dock="Bottom"
+                Background="#1F2937" Padding="10,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="2*" MaxWidth="300"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="3*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="LibraryButton" Padding="8,3" Margin="0,0,8,0" Click="Library_Click"/>
+                <ComboBox x:Name="ClipBox" Grid.Column="1" IsTextSearchEnabled="True"
+                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                          SelectionChanged="Clip_Changed" VerticalContentAlignment="Center">
+                    <ComboBox.ItemsPanel>
+                        <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                    </ComboBox.ItemsPanel>
+                </ComboBox>
+                <Button x:Name="PlayButton" Grid.Column="2" Margin="8,0" MinWidth="56" Click="Play_Click"/>
+                <Slider x:Name="Timeline" Grid.Column="3" IsMoveToPointEnabled="True"
+                        VerticalAlignment="Center" ValueChanged="Timeline_Changed"/>
+                <TextBlock x:Name="TimeText" Grid.Column="4" Foreground="#E5E7EB" FontSize="12"
+                           VerticalAlignment="Center" Margin="8,0,0,0"/>
+            </Grid>
+        </Border>
+
         <Viewport3D x:Name="ModelViewport"
                     ClipToBounds="True"
                     Focusable="True"

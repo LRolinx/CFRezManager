@@ -168,6 +168,10 @@ Generated thumbnails are cached in the `ThumbnailCache` folder under the program
 
 ## Model Preview Controls
 
+Double-click a skinned v25 LTB. Use the bottom bar to select a clip, play, pause or scrub. Press Space with the viewport focused. Clips loop. Select Bind pose to restore the original mesh. Switching clips frames the first pose. Reset reframes the current pose.
+
+For models declaring external animations, click Motions to search the current resource root. Choose a version by path or open a local LTB. A single archive may lack the referenced library. The viewer checks the path, bone names, hierarchy and bindings. Unskinned, vertex-only and heavily reduced meshes retain static preview.
+
 - Left-click the model viewport: enter free-look mode.
 - Move the mouse: adjust the view direction.
 - `W` / `A` / `S` / `D`: move forward, left, backward, and right.

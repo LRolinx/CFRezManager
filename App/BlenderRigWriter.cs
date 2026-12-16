@@ -29,7 +29,7 @@ internal sealed class BlenderRigWriter
                     ("/" + s.ResourcePath.Replace('\\', '/')).EndsWith("/" + reference, StringComparison.OrdinalIgnoreCase)).ToArray();
                 if (candidates.Length != 1) continue;
                 var motion = candidates[0].Document;
-                if (motion.NativeAnimations.Count == 0 || !Compatible(model, motion, i + 1)) continue;
+                if (motion.NativeAnimations.Count == 0 || !LithTechAnimation.MatchesChild(model, motion, i + 1)) continue;
                 matches.Add((i + 1, motion));
                 attached.Add(motion);
             }
@@ -130,17 +130,6 @@ internal sealed class BlenderRigWriter
                 EndRecord();
             }
         }
-    }
-
-    private static bool Compatible(LithTechModelDocument model, LithTechModelDocument motion, int child)
-    {
-        var a = model.NativeSkeleton!;
-        var b = motion.NativeSkeleton!;
-        if (a.Count < 2 || a.Count != b.Count || !a.Zip(b).All(pair =>
-            pair.First.Index == pair.Second.Index && pair.First.ParentIndex == pair.Second.ParentIndex &&
-            pair.First.Name.Equals(pair.Second.Name, StringComparison.OrdinalIgnoreCase))) return false;
-        var bindings = model.NativeAnimationBindings.Where(x => x.ChildIndex == child).ToArray();
-        return bindings.Length == 0 || bindings.Select(x => x.Name).SequenceEqual(motion.NativeAnimations.Select(x => x.Name));
     }
 
     private static IEnumerable<double[]> Weights(LithTechVertexSkin skin)

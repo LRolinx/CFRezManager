@@ -163,6 +163,14 @@ internal static class LithTechModelDecoder
         return TryDecode(data, fallbackName, "lta", out document, out _);
     }
 
+    internal static bool TryDecodeForPreview(byte[] data, string name, string extension,
+        out LithTechModelDocument? document, out string? errorMessage)
+    {
+        if (extension.Equals("ltb", StringComparison.OrdinalIgnoreCase) &&
+            TryDecodeWithSkinning(data, name, out document, out errorMessage)) return true;
+        return TryDecode(data, name, extension, out document, out errorMessage);
+    }
+
     public static bool TryDecodeWithSkinning(byte[] data, string fallbackName, out LithTechModelDocument? document, out string? errorMessage)
     {
         document = null;

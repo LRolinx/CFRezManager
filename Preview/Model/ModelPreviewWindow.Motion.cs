@@ -1,0 +1,214 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media.Media3D;
+using System.Windows.Threading;
+using static CFRezManager.LocalizedText;
+
+namespace CFRezManager;
+
+public partial class ModelPreviewWindow
+{
+    private readonly LithTechModelDocument _document;
+    private readonly List<Action<LithTechNativePose?>> _updates = [];
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(1000.0 / 30) };
+    private readonly Stopwatch _elapsed = new();
+    private IReadOnlyList<LithTechAnimation> _clips = [];
+    private LithTechAnimationBinding[] _bindings = [];
+    private IReadOnlyList<ExplorerItem>? _files;
+    private bool _closed, _changing;
+    internal Func<IReadOnlyList<ExplorerItem>>? MotionFiles { get; init; }
+
+    private void InitializePlayback()
+    {
+        MotionBar.Visibility = Visibility.Visible;
+        LibraryButton.Content = T("ModelLibrary");
+        LibraryButton.Visibility = _document.NativeChildModels.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        _timer.Tick += (_, _) =>
+        {
+            double delta = _elapsed.Elapsed.TotalMilliseconds;
+            _elapsed.Restart();
+            if (!Timeline.IsMouseCaptureWithin && Timeline.Maximum > 0)
+                Timeline.Value = (Timeline.Value + delta) % Timeline.Maximum;
+        };
+        SetClips(_document, 0);
+    }
+
+    private void SetClips(LithTechModelDocument source, int child)
+    {
+        Pause();
+        _changing = true;
+        _clips = source.NativeAnimations;
+        _bindings = child == 0 ? [] : _document.NativeAnimationBindings.Where(b => b.ChildIndex == child).ToArray();
+        ClipBox.ItemsSource = _clips.Select(c => c.Name).Prepend(T("ModelRest")).ToArray();
+        ClipBox.IsEnabled = _clips.Count > 0;
+        ClipBox.SelectedIndex = _clips.Count > 0 ? 1 : 0;
+        _changing = false;
+        SelectClip();
+    }
+
+    private void Clip_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_changing && ClipBox.SelectedIndex >= 0) SelectClip();
+    }
+
+    private void SelectClip()
+    {
+        int index = ClipBox.SelectedIndex - 1;
+        _changing = true;
+        Timeline.Value = 0;
+        Timeline.Maximum = index < 0 ? 0 : _clips[index].Times[^1];
+        _changing = false;
+        PlayButton.IsEnabled = Timeline.IsEnabled = Timeline.Maximum > 0;
+        if (!PlayButton.IsEnabled) Pause();
+        if (_timer.IsEnabled) _elapsed.Restart();
+        RenderPose();
+        FitPose();
+    }
+
+    // Animation roots can be far from the bind pose. Fit once on selection,
+    // keeping the same transform during playback so root motion is visible.
+    private void FitPose()
+    {
+        if (_updates.Count == 0) return;
+        var visual = (ModelVisual3D)ModelViewport.Children[0];
+        var box = visual.Content.Bounds;
+        if (box.IsEmpty) return;
+        double radius = new Vector3D(box.SizeX, box.SizeY, box.SizeZ).Length / 2;
+        if (!double.IsFinite(radius) || radius < 1e-8) return;
+        double aspect = ModelViewport.ActualHeight > 0 ? ModelViewport.ActualWidth / ModelViewport.ActualHeight : 1.6;
+        double scale = 0.87 * InitialDistance * Math.Sin(Math.Atan(Math.Tan(Math.PI / 8) / Math.Max(1, aspect))) / radius;
+        var transform = Matrix3D.Identity;
+        transform.Translate(new Vector3D(-box.X - box.SizeX / 2, -box.Y - box.SizeY / 2, -box.Z - box.SizeZ / 2));
+        transform.Scale(new Vector3D(scale, scale, scale));
+        visual.Transform = new MatrixTransform3D(transform);
+    }
+
+    private void Play_Click(object sender, RoutedEventArgs e) => TogglePlayback();
+
+    private void TogglePlayback()
+    {
+        if (_timer.IsEnabled) { Pause(); return; }
+        if (Timeline.Maximum <= 0) return;
+        if (Timeline.Value >= Timeline.Maximum) Timeline.Value = 0;
+        _elapsed.Restart();
+        _timer.Start();
+        PlayButton.Content = T("PreviewPause");
+    }
+
+    private void Pause()
+    {
+        _timer.Stop();
+        _elapsed.Reset();
+        PlayButton.Content = T("PreviewPlay");
+    }
+
+    private void Timeline_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_changing && _updates.Count > 0) RenderPose();
+    }
+
+    private void RenderPose()
+    {
+        int index = ClipBox.SelectedIndex - 1;
+        double time = Timeline.Value;
+        TimeText.Text = $"{time / 1000:0.00} / {Timeline.Maximum / 1000:0.00} s";
+        try
+        {
+            LithTechNativePose? pose = null;
+            if (index >= 0)
+            {
+                var clip = _clips[index];
+                var times = clip.Times;
+                int from = Array.BinarySearch(times, (uint)time);
+                if (from < 0) from = Math.Max(0, ~from - 1);
+                while (from + 1 < times.Length && times[from + 1] <= time) from++;
+                int to = Math.Min(from + 1, times.Length - 1);
+                float fraction = times[to] == times[from] ? 0 :
+                    (float)Math.Clamp((time - times[from]) / (times[to] - times[from]), 0, 1);
+                var translation = _bindings.Length == 0 ? clip.Translation : _bindings[index].Translation;
+                pose = LithTechPoseEvaluator.Evaluate(_document.NativeSkeleton!, clip.Sample(from), clip.Sample(to),
+                    fraction, translation);
+            }
+            foreach (var update in _updates) update(pose);
+        }
+        catch (InvalidDataException ex)
+        {
+            Pause();
+            foreach (var update in _updates) update(null);
+            TimeText.Text = T("ModelAnimationUnavailable");
+            TimeText.ToolTip = ex.Message;
+        }
+    }
+
+    private async void Library_Click(object sender, RoutedEventArgs e)
+    {
+        Pause();
+        LibraryButton.IsEnabled = false;
+        LibraryButton.Content = T("ModelSearching");
+        try
+        {
+            if (_files is null && MotionFiles is { } find) _files = await Task.Run(find);
+            if (_closed) return;
+            var menu = new ContextMenu { PlacementTarget = LibraryButton };
+            if (_document.NativeAnimations.Count > 0)
+            {
+                var embedded = new MenuItem { Header = T("ModelEmbedded") };
+                embedded.Click += (_, _) => SetClips(_document, 0);
+                menu.Items.Add(embedded);
+            }
+            foreach (var file in _files ?? [])
+            {
+                var entry = new MenuItem { Header = new TextBlock { Text = file.OutputRelativePath } };
+                entry.Click += async (_, _) => await LoadLibraryAsync(file);
+                menu.Items.Add(entry);
+            }
+            if (_files is { Count: 0 }) menu.Items.Add(new MenuItem { Header = T("ModelNoLibrary"), IsEnabled = false });
+            var local = new MenuItem { Header = T("ModelLocalMotion") };
+            local.Click += async (_, _) =>
+            {
+                var dialog = new Microsoft.Win32.OpenFileDialog { Filter = "LTB|*.ltb" };
+                if (dialog.ShowDialog(this) == true)
+                    await LoadLibraryAsync(new ExplorerItem { Kind = ExplorerItemKind.LocalFile, Name = dialog.SafeFileName,
+                        SourcePath = dialog.FileName, OutputRelativePath = dialog.FileName });
+            };
+            menu.Items.Add(local);
+            LibraryButton.ContextMenu = menu;
+            menu.IsOpen = true;
+        }
+        catch (Exception ex) { ShowLibraryError(ex); }
+        finally
+        {
+            LibraryButton.Content = T("ModelLibrary");
+            LibraryButton.IsEnabled = true;
+        }
+    }
+
+    private async Task LoadLibraryAsync(ExplorerItem file)
+    {
+        MotionBar.IsEnabled = false;
+        try
+        {
+            var model = await file.LoadModelPreviewAsync();
+            if (_closed) return;
+            int[] matches = _document.NativeChildModels.Select((path, i) => (path, i))
+                .Where(p => ("/" + file.OutputRelativePath.Replace('\\', '/')).EndsWith(
+                    "/" + p.path.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase))
+                .Select(p => p.i + 1).ToArray();
+            if (model is not { NativeAnimations.Count: > 0, NativeSkeleton: not null } || matches.Length != 1 ||
+                !LithTechAnimation.MatchesChild(_document, model, matches[0]))
+                throw new InvalidDataException(T("ModelIncompatible"));
+            SetClips(model, matches[0]);
+            LibraryButton.ToolTip = file.OutputRelativePath;
+        }
+        catch (Exception ex) { ShowLibraryError(ex); }
+        finally { MotionBar.IsEnabled = true; }
+    }
+
+    private void ShowLibraryError(Exception error)
+    {
+        if (!_closed) System.Windows.MessageBox.Show(this, error.Message, T("ModelLibrary"),
+            MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+}

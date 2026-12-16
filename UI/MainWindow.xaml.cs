@@ -1344,12 +1344,14 @@ public partial class MainWindow : Window
             }
             else
             {
+                ExplorerItem? root = _rootItem;
                 var window = new ModelPreviewWindow(
                     item.Name,
                     document,
                     FormatModelInfo(document),
                     LithTechModelTextureLoader.CreateResolver(item))
                 {
+                    MotionFiles = root is null ? null : () => FindMotionFiles(root, document.NativeChildModels),
                     Owner = this,
                     ShowInTaskbar = true
                 };
@@ -4037,6 +4039,43 @@ public partial class MainWindow : Window
                 return candidate;
             }
         }
+    }
+
+    internal static IReadOnlyList<ExplorerItem> FindMotionFiles(ExplorerItem root, IReadOnlyList<string> declarations)
+    {
+        var names = declarations.Select(p => Path.GetFileName(p.Replace('/', '\\'))).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var results = new List<ExplorerItem>();
+        var reader = new RezArchiveReader();
+        void Scan(ExplorerItem item)
+        {
+            if (item.Kind == ExplorerItemKind.RezArchive)
+            {
+                // Read archive directories without expanding or changing the browser tree.
+                RezArchive archive;
+                try { archive = item.Archive ?? reader.Read(item.SourcePath); }
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { return; }
+                var dirs = new Stack<RezDirectoryNode>();
+                dirs.Push(archive.Root);
+                while (dirs.TryPop(out var dir))
+                {
+                    foreach (var child in dir.Children)
+                    {
+                        if (child is RezDirectoryNode sub) dirs.Push(sub);
+                        else if (names.Contains(child.Name))
+                            results.Add(CreateArchiveChildItem(child, archive, Path.Combine(item.OutputRelativePath, dir.FullPath)));
+                    }
+                }
+            }
+            else if (item.Kind == ExplorerItemKind.LocalFile)
+            {
+                if (names.Contains(item.Name)) results.Add(item);
+            }
+            else foreach (var child in item.Children) Scan(child);
+        }
+        Scan(root);
+        return results.Where(item => declarations.Any(p => ("/" + item.OutputRelativePath.Replace('\\', '/'))
+            .EndsWith("/" + p.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(item => item.OutputRelativePath, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     private static void LoadItemsForExtraction(IEnumerable<ExplorerItem> items)

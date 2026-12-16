@@ -1,5 +1,7 @@
 # LTB structure audit
 
+The [model viewer](../../README.en.md#model-preview-controls) plays supported skeletal tracks and lists declared external motion files. A shared root name alone does not establish compatibility.
+
 The [Blender import](../../README.en.md#import-into-blender) uses the same channel encodings as this audit. Node blend masks in weight-sets.tsv are separate from vertex weights. The Blender bridge only links explicitly selected child libraries.
 
 
