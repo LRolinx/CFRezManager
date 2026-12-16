@@ -94,11 +94,13 @@ public partial class ModelPreviewWindow
         try
         {
             var plan = _materials;
+            if (plan == null && item.ArchiveFile != null) plan = index.RecentPlan(item);
             int skin = _skinIndex, arms = _armIndex, source = _sourceIndex;
             if (plan == null) await Task.Delay(80, request.Token);
             var (choices, images) = await Task.Run(() => index.Resolve(path, meshes, document, plan, skin, arms, source, request.Token), request.Token);
             if (request.IsCancellationRequested) return;
             _materials = choices;
+            if (plan == null && item.ArchiveFile != null) index.RememberPlan(item, choices);
             if (choices.Skins.Length + choices.Arms.Length + choices.Sources.Length > 0)
             {
                 var selectedSource = choices.Sources.ElementAtOrDefault(source)?.Label;
@@ -136,6 +138,19 @@ public partial class ModelPreviewWindow
     private sealed class PreviewTextureIndex(string folder)
     {
         private readonly SemaphoreSlim _gate = new(1);
+        // UI thread only. A physical archive entry identifies one model in this tree.
+        // Loose files can change in place, so they always get a fresh plan.
+        private readonly Dictionary<ExplorerItem, PreviewMaterials> _plans = new(ReferenceEqualityComparer.Instance);
+        private readonly Queue<ExplorerItem> _planOrder = new();
+
+        public PreviewMaterials? RecentPlan(ExplorerItem item) => _plans.GetValueOrDefault(item);
+
+        public void RememberPlan(ExplorerItem item, PreviewMaterials plan)
+        {
+            if (!_plans.TryAdd(item, plan with { Sources = [] })) return;
+            _planOrder.Enqueue(item);
+            if (_planOrder.Count > 64) _plans.Remove(_planOrder.Dequeue());
+        }
         // Accessed under _gate. Keep only frozen images from this resource tree.
         private readonly Dictionary<string, ImageSource> _recent = new(StringComparer.OrdinalIgnoreCase);
         private readonly Queue<(string Key, long Bytes)> _order = new();
