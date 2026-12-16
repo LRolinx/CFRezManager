@@ -79,6 +79,7 @@ internal static partial class LithTechModelTextureConfigIndex
     {
         // Isolate preview caches from full export, which can expand unscoped mappings.
         var index = BuildIndex(root) with { PreviewOnly = true };
+        var companions = new Lazy<Dictionary<string, string?>>(() => ViewCompanions(index));
         var effects = new Lazy<Dictionary<string, List<Dictionary<int, string>>>>(() => EffectTextures(index));
         var knownMeshes = new Lazy<Func<string, string, int, IReadOnlyList<string>>>(() =>
             LithTechModelMeshTextureResolver.CreateKnownPreviewResolver(index.ResourcePaths));
@@ -341,6 +342,16 @@ internal static partial class LithTechModelTextureConfigIndex
                     skins = [new PreviewSkin(Path.GetFileName(candidate), new Dictionary<int, string> { [2] = candidate })];
                     inferred = true;
                 }
+                if (missing.Contains(3) && !common.ContainsKey(3) &&
+                    !arms.Any(a => a.Paths.ContainsKey(3)) &&
+                    (common.ContainsKey(2) || skins.Any(s => s.Paths.ContainsKey(2))))
+                {
+                    if (common.TryGetValue(2, out var primary) && !skins.Any(s => s.Paths.ContainsKey(3)) &&
+                        companions.Value.GetValueOrDefault(primary) is { } second)
+                        common.Add(3, second);
+                    else if (!common.ContainsKey(2))
+                        skins = skins.Select(s => WithViewCompanion(s, companions.Value)).ToArray();
+                }
                 return new(common, skins, arms)
                 {
                     IsPalette = inferred, NamedArmsOnly = namedPair, VerifiedForearmSlot = verifiedForearm,
@@ -349,6 +360,47 @@ internal static partial class LithTechModelTextureConfigIndex
             }
             return new(common, skins, arms);
         };
+    }
+
+    // Pair only explicit fields from one script entry. The secondary filename
+    // need not be derived from the primary and may differ between skins.
+    private static Dictionary<string, string?> ViewCompanions(TextureConfigIndex index)
+    {
+        var result = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in index.AllItems.Where(f =>
+            Path.GetFileName(f.Path).Equals("VVIPSkinWeaponShift.nut.enc", StringComparison.OrdinalIgnoreCase)))
+        {
+            var text = TryReadConfigText(file.Item);
+            if (string.IsNullOrWhiteSpace(text)) text = TryReadEncScriptText(file.Item);
+            if (text != null) AddViewCompanions(text, index.ResourcePaths, result);
+        }
+        return result;
+    }
+
+    private static void AddViewCompanions(string text, IReadOnlySet<string> paths, Dictionary<string, string?> result)
+    {
+        if (!CrossFireWeaponSkinShiftDecoder.TryParse(text, out var script) || script == null) return;
+        foreach (var entry in script.Entries)
+        {
+            if (script.MalformedScriptIndices.Contains(entry.ScriptIndex) ||
+                entry.GetValue("PViewSkinFileName") is not { } first ||
+                entry.GetValue("PViewSkinFileName2") is not { } second) continue;
+            first = NormalizeResourceReference(first);
+            second = NormalizeResourceReference(second);
+            if (!first.EndsWith(".dtx", StringComparison.OrdinalIgnoreCase) ||
+                !second.EndsWith(".dtx", StringComparison.OrdinalIgnoreCase) || !paths.Contains(first)) continue;
+            // A missing alternative is still evidence of a conflicting declaration.
+            if (!paths.Contains(second) ||
+                !result.TryAdd(first, second) && !string.Equals(result[first], second, StringComparison.OrdinalIgnoreCase))
+                result[first] = null;
+        }
+    }
+
+    private static PreviewSkin WithViewCompanion(PreviewSkin skin, Dictionary<string, string?> companions)
+    {
+        if (skin.Paths.ContainsKey(3) || !skin.Paths.TryGetValue(2, out var primary) ||
+            companions.GetValueOrDefault(primary) is not { } second) return skin;
+        return skin with { Paths = new Dictionary<int, string>(skin.Paths) { [3] = second } };
     }
 
     private static bool IsBreakSceneCopy(string path) =>

@@ -143,6 +143,24 @@ internal static class Program
         Results.Add("Named limb mesh and shared counter slot\tisolated\tisolated\tpassed");
         var view = config.GetMethod("ViewTextureCandidate", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, Func<string, bool>, string?>>();
+        var addCompanions = config.GetMethod("AddViewCompanions", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Action<string, IReadOnlySet<string>, Dictionary<string, string?>>>();
+        var companionPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            { "ModelTextures/PlayerView/A.dtx", "ModelTextures/PlayerView/B.dtx", "ModelTextures/PlayerView/C.dtx" };
+        var companions = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        string ScriptPair(string first, string second) =>
+            $"VVIPSkinWeaponShift_ScriptIndex_1 <- {{\nPViewSkinFileName = \"ModelTextures/PlayerView/{first}.dtx\",\n" +
+            $"PViewSkinFileName2 = \"ModelTextures/PlayerView/{second}.dtx\",\n}}";
+        const string primaryMap = "ModelTextures/PlayerView/A.dtx";
+        addCompanions(ScriptPair("A", "B"), companionPaths, companions);
+        addCompanions(ScriptPair("a", "B"), companionPaths, companions);
+        if (companions.GetValueOrDefault(primaryMap) != "ModelTextures/PlayerView/B.dtx")
+            throw new Exception("Missing declared secondary texture");
+        addCompanions(ScriptPair("A", "C"), companionPaths, companions);
+        addCompanions(ScriptPair("A", "B"), companionPaths, companions);
+        addCompanions(ScriptPair("B", "Missing"), companionPaths, companions);
+        if (companions.Values.Any(p => p != null)) throw new Exception("Ambiguous or missing secondary texture");
+        Results.Add("Declared secondary materials\tunique pairs only\tunique pairs only\tpassed");
         var baseModel = config.GetMethod("PreviewBasePath", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, string?>>();
         const string variant = "Models/PLAYERVIEW/PV-Test";
