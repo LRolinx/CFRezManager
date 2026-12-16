@@ -10,7 +10,7 @@ namespace CFRezManager;
 
 public partial class ModelPreviewWindow
 {
-    private readonly LithTechModelDocument _document;
+    private LithTechModelDocument _document = null!;
     private readonly List<Action<LithTechNativePose?>> _updates = [];
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(1000.0 / 30) };
     private readonly Stopwatch _elapsed = new();
@@ -18,36 +18,35 @@ public partial class ModelPreviewWindow
     private LithTechAnimationBinding[] _bindings = [];
     private IReadOnlyList<ExplorerItem>? _files;
     private bool _closed, _changing, _playbackReady;
-    internal Func<IReadOnlyList<ExplorerItem>>? MotionFiles { get; init; }
+    internal Func<IReadOnlyList<ExplorerItem>>? MotionFiles { get; set; }
 
     private void InitializePlayback()
     {
         MotionBar.Visibility = Visibility.Visible;
         LibraryButton.Content = T("ModelLibrary");
         LibraryButton.Visibility = _document.NativeChildModels.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        _timer.Tick += (_, _) =>
-        {
-            double delta = _elapsed.Elapsed.TotalMilliseconds;
-            _elapsed.Restart();
-            if (!Timeline.IsMouseCaptureWithin && Timeline.Maximum > 0)
-                Timeline.Value = (Timeline.Value + delta) % Timeline.Maximum;
-        };
+        PreviousClipButton.ToolTip = T("PreviousClip");
+        NextClipButton.ToolTip = T("NextClip");
         SetClips(_document, 0);
-        Loaded += PlaybackLoaded;
+        if (IsLoaded) PlaybackLoaded(this, new RoutedEventArgs());
+        else Loaded += PlaybackLoaded;
     }
 
     private async void PlaybackLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= PlaybackLoaded;
+        int version = _version;
         try
         {
             if (_closed || _document.NativeChildModels.Count == 0 || MotionFiles is not { } find) return;
             MotionBar.IsEnabled = false;
             LibraryButton.Content = T("ModelSearching");
-            _files = await Task.Run(find);
+            var files = await Task.Run(find);
+            if (_closed || version != _version) return;
+            _files = files;
             foreach (var file in _files)
             {
-                if (_closed) return;
+                if (_closed || version != _version) return;
                 try
                 {
                     await BindLibraryAsync(file);
@@ -59,10 +58,13 @@ public partial class ModelPreviewWindow
         catch (Exception ex) { Debug.WriteLine(ex); }
         finally
         {
-            LibraryButton.Content = T("ModelLibrary");
-            MotionBar.IsEnabled = true;
-            _playbackReady = true;
-            StartPlayback();
+            if (!_closed && version == _version)
+            {
+                LibraryButton.Content = T("ModelLibrary");
+                MotionBar.IsEnabled = true;
+                _playbackReady = true;
+                StartPlayback();
+            }
         }
     }
 
@@ -82,6 +84,16 @@ public partial class ModelPreviewWindow
         SelectClip();
     }
 
+    private void StepClip(object sender, RoutedEventArgs e)
+    {
+        int count = _clips.Count;
+        if (count == 0) return;
+        int current = ClipBox.SelectedIndex;
+        ClipBox.SelectedIndex = sender == NextClipButton
+            ? current >= count ? 1 : current + 1
+            : current <= 1 ? count : current - 1;
+    }
+
     private void Clip_Changed(object sender, SelectionChangedEventArgs e)
     {
         if (!_changing && ClipBox.SelectedIndex >= 0) SelectClip();
@@ -90,6 +102,8 @@ public partial class ModelPreviewWindow
     private void SelectClip()
     {
         int index = ClipBox.SelectedIndex - 1;
+        PreviousClipButton.IsEnabled = NextClipButton.IsEnabled = _clips.Count > 1 || (index < 0 && _clips.Count > 0);
+        TimeText.ToolTip = null;
         _changing = true;
         Timeline.Value = 0;
         Timeline.Maximum = index < 0 ? 0 : _clips[index].Times[^1];
@@ -185,6 +199,7 @@ public partial class ModelPreviewWindow
     private async void Library_Click(object sender, RoutedEventArgs e)
     {
         Pause();
+        ModelNavigation.IsEnabled = false;
         LibraryButton.IsEnabled = false;
         LibraryButton.Content = T("ModelSearching");
         try
@@ -222,21 +237,28 @@ public partial class ModelPreviewWindow
         {
             LibraryButton.Content = T("ModelLibrary");
             LibraryButton.IsEnabled = true;
+            ModelNavigation.IsEnabled = _models.Count > 1;
         }
     }
 
     private async Task LoadLibraryAsync(ExplorerItem file)
     {
         MotionBar.IsEnabled = false;
+        ModelNavigation.IsEnabled = false;
         try { await BindLibraryAsync(file); }
         catch (Exception ex) { ShowLibraryError(ex); }
-        finally { MotionBar.IsEnabled = true; }
+        finally
+        {
+            MotionBar.IsEnabled = true;
+            ModelNavigation.IsEnabled = _models.Count > 1;
+        }
     }
 
     private async Task BindLibraryAsync(ExplorerItem file)
     {
+        int version = _version;
         var model = await file.LoadModelPreviewAsync();
-        if (_closed) return;
+        if (_closed || version != _version) return;
         int[] matches = _document.NativeChildModels.Select((path, i) => (path, i))
             .Where(p => ("/" + file.OutputRelativePath.Replace('\\', '/')).EndsWith(
                 "/" + p.path.Replace('\\', '/').TrimStart('/'), StringComparison.OrdinalIgnoreCase))

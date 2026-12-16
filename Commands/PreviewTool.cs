@@ -7,6 +7,34 @@ namespace CFRezManager;
 
 internal static class PreviewTool
 {
+    private static ModelPreviewWindow CreateLocalModelWindow(string path, LithTechModelDocument model)
+    {
+        path = Path.GetFullPath(path);
+        ExplorerItem Local(string file) => new()
+        {
+            Kind = ExplorerItemKind.LocalFile, Name = Path.GetFileName(file),
+            SourcePath = file, OutputRelativePath = file
+        };
+        var current = Local(path);
+        var models = new List<ExplorerItem> { current };
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(path)!))
+            {
+                if (file.Equals(path, StringComparison.OrdinalIgnoreCase)) continue;
+                var item = Local(file);
+                if (item.IsModelPreviewCandidate) models.Add(item);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        models.Sort((a, b) => StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name));
+        var window = new ModelPreviewWindow(current.Name, model, FormatModelInfo(model),
+            LithTechModelTextureLoader.CreateLocalResolver(path));
+        window.ConfigureNavigation(models, current, FormatModelInfo,
+            (item, doc) => NearbyMotions(item.SourcePath, doc.NativeChildModels));
+        return window;
+    }
+
     private static IReadOnlyList<ExplorerItem> NearbyMotions(string modelPath, IReadOnlyList<string> declarations)
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(modelPath))!;
@@ -127,14 +155,7 @@ internal static class PreviewTool
                 if (LithTechModelDecoder.TryDecodeForPreview(data, fileName, extension, out LithTechModelDocument? modelDocument, out string? modelError) &&
                     modelDocument is not null)
                 {
-                    window = new ModelPreviewWindow(
-                        fileName,
-                        modelDocument,
-                        FormatModelInfo(modelDocument),
-                        LithTechModelTextureLoader.CreateLocalResolver(filePath))
-                    {
-                        MotionFiles = () => NearbyMotions(filePath, modelDocument.NativeChildModels)
-                    };
+                    window = CreateLocalModelWindow(filePath, modelDocument);
                     window.ShowInTaskbar = true;
                     return true;
                 }
@@ -154,11 +175,7 @@ internal static class PreviewTool
                 LithTechWorldDatDecoder.TryDecode(data, fileName, out LithTechModelDocument? worldDocument, out _) &&
                 worldDocument is not null)
             {
-                window = new ModelPreviewWindow(
-                    fileName,
-                    worldDocument,
-                    FormatModelInfo(worldDocument),
-                    LithTechModelTextureLoader.CreateLocalResolver(filePath));
+                window = CreateLocalModelWindow(filePath, worldDocument);
                 window.ShowInTaskbar = true;
                 return true;
             }

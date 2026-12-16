@@ -1361,10 +1361,12 @@ public partial class MainWindow : Window
                     FormatModelInfo(document),
                     LithTechModelTextureLoader.CreateResolver(item))
                 {
-                    MotionFiles = root is null ? null : () => FindMotionFiles(root, document.NativeChildModels),
                     Owner = this,
                     ShowInTaskbar = true
                 };
+                var models = ContentsList.Items.OfType<ExplorerItem>().Where(x => x.IsModelPreviewCandidate).ToList();
+                window.ConfigureNavigation(models, item, FormatModelInfo,
+                    root is null ? null : (_, model) => FindMotionFiles(root, model.NativeChildModels));
                 window.Show();
                 SetStatus("ModelPreviewOpened", item.Name);
             }

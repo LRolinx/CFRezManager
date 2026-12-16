@@ -278,8 +278,12 @@ static class Program
         Check("play at end restarts clip", slider.Value == 0);
         clips.SelectedIndex = 0;
         Check("rest stops playback and restores vertices", !play.IsEnabled && mesh.Positions[0] != start);
-        clips.SelectedIndex = 1;
-        Check("selecting animation resumes playback", !Equals(play.Content, pausedLabel));
+        var next = (Button)window.FindName("NextClipButton");
+        var previous = (Button)window.FindName("PreviousClipButton");
+        Check("arrows can leave bind pose", next.IsEnabled && previous.IsEnabled);
+        next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check("selecting animation resumes playback", clips.SelectedIndex == 1 && !Equals(play.Content, pausedLabel));
+        Check("single active clip disables arrows", !next.IsEnabled && !previous.IsEnabled);
         window.Close();
         var plain = new ModelPreviewWindow("static", Decode(Make().Data));
         Check("static preview hides playback", ((Border)plain.FindName("MotionBar")).Visibility == Visibility.Collapsed);

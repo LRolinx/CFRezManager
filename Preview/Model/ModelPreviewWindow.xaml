@@ -27,11 +27,16 @@
                            TextTrimming="CharacterEllipsis"
                            VerticalAlignment="Center"
                            Margin="0,0,12,0"/>
-                <Button x:Name="ResetViewButton"
-                        Grid.Column="1"
-                        Content="Reset"
-                        Click="ResetViewButton_Click"
-                        Padding="10,3"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <StackPanel x:Name="ModelNavigation" Orientation="Horizontal" Visibility="Collapsed">
+                        <Button x:Name="PreviousModelButton" Click="StepModel" Padding="8,3" Margin="0,0,5,0"/>
+                        <Button x:Name="NextModelButton" Click="StepModel" Padding="8,3" Margin="0,0,10,0"/>
+                    </StackPanel>
+                    <Button x:Name="ResetViewButton"
+                            Content="Reset"
+                            Click="ResetViewButton_Click"
+                            Padding="10,3"/>
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -40,19 +45,23 @@
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="2*" MaxWidth="300"/>
+                    <ColumnDefinition Width="2*" MinWidth="108" MaxWidth="350"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="3*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Button x:Name="LibraryButton" Padding="8,3" Margin="0,0,8,0" Click="Library_Click"/>
-                <ComboBox x:Name="ClipBox" Grid.Column="1" IsTextSearchEnabled="True"
-                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
-                          SelectionChanged="Clip_Changed" VerticalContentAlignment="Center">
-                    <ComboBox.ItemsPanel>
-                        <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
-                    </ComboBox.ItemsPanel>
-                </ComboBox>
+                <DockPanel Grid.Column="1">
+                    <Button x:Name="PreviousClipButton" DockPanel.Dock="Left" Content="❮" Width="26" Margin="0,0,4,0" Click="StepClip"/>
+                    <Button x:Name="NextClipButton" DockPanel.Dock="Right" Content="❯" Width="26" Margin="4,0,0,0" Click="StepClip"/>
+                    <ComboBox x:Name="ClipBox" IsTextSearchEnabled="True"
+                              VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                              SelectionChanged="Clip_Changed" VerticalContentAlignment="Center">
+                        <ComboBox.ItemsPanel>
+                            <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+                        </ComboBox.ItemsPanel>
+                    </ComboBox>
+                </DockPanel>
                 <Button x:Name="PlayButton" Grid.Column="2" Margin="8,0" MinWidth="56" Click="Play_Click"/>
                 <Slider x:Name="Timeline" Grid.Column="3" IsMoveToPointEnabled="True"
                         VerticalAlignment="Center" ValueChanged="Timeline_Changed"/>

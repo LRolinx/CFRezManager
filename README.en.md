@@ -168,7 +168,7 @@ Generated thumbnails are cached in the `ThumbnailCache` folder under the program
 
 ## Model Preview Controls
 
-Double-click a skinned v25 LTB. Use the bottom bar to select a clip, play, pause or scrub. Press Space with the viewport focused. Opening a preview or switching libraries automatically loops the first clip with a positive duration. Selecting another animation starts it immediately. Select Bind pose to restore the original mesh. Switching clips frames the first pose. Reset reframes the current pose.
+Double-click a skinned v25 LTB. Use the bottom bar to select a clip, play, pause or scrub. Press Space with the viewport focused. Opening a preview or switching libraries automatically loops the first clip with a positive duration. Selecting another animation starts it immediately. Select Bind pose to restore the original mesh. The arrows beside the clip list cycle through clips, skipping Bind pose. Previous model and Next model cycle through the list in its order when the preview opened. Standalone preview uses filename order in the same folder. Switching clips frames the first pose. Reset reframes the current pose.
 
 During rapid scrolling, LTB thumbnails wait until scrolling settles and load for visible items.
 

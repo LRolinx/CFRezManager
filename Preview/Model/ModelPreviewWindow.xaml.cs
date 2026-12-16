@@ -42,14 +42,44 @@ public partial class ModelPreviewWindow : Window
         MaxWidth = Math.Max(MinWidth, workArea.Width - 80);
         MaxHeight = Math.Max(MinHeight, workArea.Height - 80);
 
-        _document = document;
+        _timer.Tick += (_, _) =>
+        {
+            double delta = _elapsed.Elapsed.TotalMilliseconds;
+            _elapsed.Restart();
+            if (!Timeline.IsMouseCaptureWithin && Timeline.Maximum > 0)
+                Timeline.Value = (Timeline.Value + delta) % Timeline.Maximum;
+        };
+        ModelViewport.Camera = _camera;
+        DisplayModel(fileName, document, modelInfo, textureResolver);
+    }
+
+    private void DisplayModel(string fileName, LithTechModelDocument document, string? modelInfo,
+        Func<string, ImageSource?>? textureResolver)
+    {
         bool animate = document.NativeSkeleton is { Count: > 0 } &&
             (document.NativeAnimations.Count > 0 || document.NativeChildModels.Count > 0) &&
             document.Meshes.Any(m => m.NativeSkinning is { IsDecoded: true });
         LithTechModelDocument renderDocument = animate && document.VertexCount <= 120_000 && document.TriangleCount <= 80_000
             ? document : LithTechThumbnailGeometryReducer.ReduceForInteractivePreview(document);
-        ModelViewport.Camera = _camera;
-        BuildScene(renderDocument, textureResolver);
+        var updates = new List<Action<LithTechNativePose?>>();
+        var scene = LithTechModelSceneBuilder.CreateScene(renderDocument, textureResolver,
+            renderDocument.NativeAnimations.Count > 0 || renderDocument.NativeChildModels.Count > 0 ? updates : null);
+
+        _version++;
+        Pause();
+        _playbackReady = false;
+        _document = document;
+        _files = null;
+        _clips = [];
+        _bindings = [];
+        _updates.Clear();
+        _updates.AddRange(updates);
+        MotionBar.Visibility = Visibility.Collapsed;
+        MotionBar.IsEnabled = true;
+        LibraryButton.ContextMenu = null;
+        LibraryButton.ToolTip = PreviewInfoText.ToolTip = null;
+        ModelViewport.Children.Clear();
+        ModelViewport.Children.Add(new ModelVisual3D { Content = scene });
 
         ResetCameraState();
         UpdateCamera();
@@ -64,10 +94,66 @@ public partial class ModelPreviewWindow : Window
         Title = $"{fileName} - {document.Name}";
     }
 
-    private void BuildScene(LithTechModelDocument document, Func<string, ImageSource?>? textureResolver)
+    private int _version, _modelIndex;
+    private IReadOnlyList<ExplorerItem> _models = [];
+    private Func<LithTechModelDocument, string>? _formatInfo;
+    private Func<ExplorerItem, LithTechModelDocument, IReadOnlyList<ExplorerItem>>? _findMotions;
+
+    internal void ConfigureNavigation(List<ExplorerItem> models, ExplorerItem current,
+        Func<LithTechModelDocument, string> formatInfo,
+        Func<ExplorerItem, LithTechModelDocument, IReadOnlyList<ExplorerItem>>? find)
     {
-        ModelViewport.Children.Add(new ModelVisual3D { Content = LithTechModelSceneBuilder.CreateScene(document, textureResolver,
-            document.NativeAnimations.Count > 0 || document.NativeChildModels.Count > 0 ? _updates : null) });
+        _modelIndex = models.IndexOf(current);
+        if (_modelIndex < 0) { models = [current]; _modelIndex = 0; }
+        _models = models;
+        _formatInfo = formatInfo;
+        _findMotions = find;
+        SetMotionSource(current, _document);
+        PreviousModelButton.Content = "‹ " + LocalizedText.T("PreviousModel");
+        NextModelButton.Content = LocalizedText.T("NextModel") + " ›";
+        ModelNavigation.Visibility = Visibility.Visible;
+        ModelNavigation.IsEnabled = models.Count > 1;
+    }
+
+    private void SetMotionSource(ExplorerItem item, LithTechModelDocument document)
+    {
+        MotionFiles = _findMotions is { } find ? () => find(item, document) : null;
+    }
+
+    private async void StepModel(object sender, RoutedEventArgs e)
+    {
+        if (_models.Count < 2 || !ModelNavigation.IsEnabled) return;
+        int step = sender == NextModelButton ? 1 : -1;
+        ModelNavigation.IsEnabled = false;
+        LibraryButton.IsEnabled = false;
+        try
+        {
+            int index = _modelIndex;
+            for (int n = 1; !_closed && n < _models.Count; n++)
+            {
+                index = (index + step + _models.Count) % _models.Count;
+                var item = _models[index];
+                LithTechModelDocument? model;
+                try { model = await item.LoadModelPreviewAsync(); }
+                catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); continue; }
+                if (_closed) return;
+                if (model is null || model.Meshes.Count == 0) continue;
+                SetMotionSource(item, model);
+                DisplayModel(item.Name, model, _formatInfo?.Invoke(model), LithTechModelTextureLoader.CreateResolver(item));
+                _modelIndex = index;
+                return;
+            }
+            PreviewInfoText.Text = LocalizedText.T("NoOtherModel");
+        }
+        catch (Exception ex)
+        {
+            SetMotionSource(_models[_modelIndex], _document);
+            if (!_closed) System.Windows.MessageBox.Show(this, ex.Message, LocalizedText.T("PreviewFailedTitle"));
+        }
+        finally
+        {
+            ModelNavigation.IsEnabled = LibraryButton.IsEnabled = true;
+        }
     }
 
     private void UpdateCamera()

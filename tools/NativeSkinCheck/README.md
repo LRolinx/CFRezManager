@@ -1,6 +1,6 @@
 # Native LTB skin checks
 
-Nine WPF checks cover autoplay, pause, resuming on selection, the clip list, interpolated vertex motion, stable framing, restart, bind-pose restoration and static fallback. The test window stays off screen. To check automatic binding with multiple archives, verify that the first compatible library automatically plays its first clip with a positive duration.
+Eleven WPF checks cover autoplay, pause, clip navigation, the clip list, interpolated vertex motion, stable framing, restart, bind-pose restoration and static fallback. The test window stays off screen. With multiple clips, check that the arrows wrap between the first and last clips without selecting Bind pose. To check automatic binding with multiple archives, verify that the first compatible library automatically plays its first clip with a positive duration.
 
 The [Blender import](../../README.en.md#import-into-blender) uses the native skeleton and weights alongside the OBJ material data. The optional pose audit compares live samples with every channel key in the report.
 
