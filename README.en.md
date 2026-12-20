@@ -60,14 +60,6 @@ CFRezManager/
 └── CFRezManager.sln       Visual Studio solution
 ```
 
-## Thanks to the following contributors for their feedback and help
+## Star History
 
-![Project contributors: TigerShota, 风吹, and ka9ura](assets/readme/contributors.gif)
-
-## Thanks to the following supporters
-
-![Project supporters: 黑猫不是警长 20, KissJoJo 100, Saya 66, and ¹ 1](assets/readme/supporters-smooth.gif)
-
-### If this tool has helped you, you can buy me a coffee
-
-<p align="center"><img src="assets/readme/afc08a3298aeb1fa378e9d89ca34e35a.jpg" alt="Support QR code"></p>
+[![Star History Chart](https://api.star-history.com/svg?repos=LRolinx/CFRezManager&type=Date)](https://www.star-history.com/#LRolinx/CFRezManager&Date)

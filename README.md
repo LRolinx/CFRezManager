@@ -60,14 +60,6 @@ CFRezManager/
 └── CFRezManager.sln       Visual Studio 解决方案
 ```
 
-## 感谢以下伙伴提供项目反馈和帮助
+## Star History
 
-![项目贡献者：TigerShota、风吹、ka9ura](assets/readme/contributors.gif)
-
-## 感谢以下朋友的支持
-
-![项目支持者：黑猫不是警长 20、KissJoJo 100、Saya 66、¹ 1](assets/readme/supporters-smooth.gif)
-
-### 如果这个工具帮到了你，可以请我喝杯咖啡
-
-<p align="center"><img src="assets/readme/afc08a3298aeb1fa378e9d89ca34e35a.jpg" alt="支持项目二维码"></p>
+[![Star History Chart](https://api.star-history.com/svg?repos=LRolinx/CFRezManager&type=Date)](https://www.star-history.com/#LRolinx/CFRezManager&Date)
