@@ -62,4 +62,10 @@ CFRezManager/
 
 ## Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=LRolinx/CFRezManager&type=Date)](https://www.star-history.com/#LRolinx/CFRezManager&Date)
+<a href="https://www.star-history.com/#LRolinx/CFRezManager&amp;Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=LRolinx/CFRezManager&amp;type=Date&amp;theme=dark">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=LRolinx/CFRezManager&amp;type=Date">
+    <img alt="CFRezManager 星标趋势图" src="https://api.star-history.com/svg?repos=LRolinx/CFRezManager&amp;type=Date">
+  </picture>
+</a>
