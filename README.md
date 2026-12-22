@@ -88,7 +88,9 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle -
 dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --texture-archives "<REZ目录>" --query "Around_Water;Zforce_Heli" --output "<数据目录>\client-fx.json" --asset-root "Assets/_Project/Art/Maps/Ship/Effects" --texture-output "<贴图目录>"
 ```
 
-导出器读取 FXF 中的模型、精灵、曲线和资源路径，并解码精灵帧。当前支持 ParentAlign 的 LTBModel 和 Sprite。JSON 保留 Normal 方向和精灵原始像素尺寸，供场景生成器换算。
+导出器读取 FXF 中的模型、精灵、曲线和资源路径，并解码精灵帧。当前支持 ParentAlign 的 LTBModel 和 Sprite。JSON 保留 Normal 方向和精灵原始像素尺寸，供场景生成器换算。世界包的 `world.json` 同时记录 DAT 中引用的特效名称。
+
+默认遇到缺失或不支持的特效会报错。使用 `--allow-missing` 可导出其余特效，缺失名称保存在 `missingEffects`。
 
 保留完整 DAT 数据可供 Unity 重建模型原点、UV 和光照信息。
 

@@ -19,7 +19,7 @@ internal static class LithTechClientFxExporter
     private sealed record SourceElement(string type, string name, float duration, Property[] properties);
     private static readonly int[] Sizes = [128, 4, 4, 128, 12, 16, 8, 128];
 
-    public static int Export(string directory, string query, string output, string assetRoot, string textureOutput)
+    public static int Export(string directory, string query, string output, string assetRoot, string textureOutput, bool allowMissing = false)
     {
         if (!assetRoot.StartsWith("Assets/", StringComparison.Ordinal) || assetRoot.Replace('\\', '/').Split('/').Contains(".."))
             throw new ArgumentException("Invalid Unity asset root.");
@@ -32,6 +32,19 @@ internal static class LithTechClientFxExporter
         var resolver = new Resolver(directory);
         byte[] fxf = resolver.Read(["ClientFX/CLIENTFX.FXF"])["ClientFX/CLIENTFX.FXF"];
         var sources = ReadEffects(fxf, names);
+        var missing = names.Where(n => !sources.ContainsKey(n)).ToList();
+        foreach (string name in names.Where(sources.ContainsKey))
+        {
+            bool supported = sources[name].All(e =>
+                (e.type.Split(';')[0] is "Sprite" or "LTBModel") &&
+                e.properties.FirstOrDefault(p => p.name == "Facing") is { } facing &&
+                Value(facing).Split(',')[0] == "2");
+            if (!supported) missing.Add(name);
+        }
+        if (missing.Count > 0 && !allowMissing)
+            throw new InvalidDataException("Missing or unsupported client effects: " + string.Join(", ", missing));
+        foreach (string name in missing) sources.Remove(name);
+        names = names.Where(sources.ContainsKey).ToArray();
         var references = sources.Values.SelectMany(e => e).SelectMany(e => e.properties)
             .Where(p => p.type == 7 && (p.name == "Model" || p.name == "Sprite" || p.name == "SpriteSkin0"))
             .Select(p => Reference(Value(p))).Where(p => p != null).Cast<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -129,7 +142,7 @@ internal static class LithTechClientFxExporter
         var resources = assets.Concat(textures).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
             .Select(p => new { path = p.Key, sha256 = Hash(p.Value) }).ToArray();
         Write(Path.GetFullPath(output), JsonSerializer.SerializeToUtf8Bytes(new {
-            source = "ClientFX/CLIENTFX.FXF", sourceSha256 = Hash(fxf), resources, effects
+            source = "ClientFX/CLIENTFX.FXF", sourceSha256 = Hash(fxf), resources, effects, missingEffects = missing
         }, new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
@@ -188,8 +201,8 @@ internal static class LithTechClientFxExporter
             }
             if (keep) result.Add(name, elements.ToArray());
         }
-        if (r.BaseStream.Position != r.BaseStream.Length || names.Any(n => !result.ContainsKey(n)))
-            throw new InvalidDataException("Missing effect or invalid FXF extent.");
+        if (r.BaseStream.Position != r.BaseStream.Length)
+            throw new InvalidDataException("Invalid FXF extent.");
         return result;
     }
 

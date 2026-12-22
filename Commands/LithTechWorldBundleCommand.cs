@@ -46,7 +46,8 @@ internal static class LithTechWorldBundleCommand
             }
             if (args.Contains("--export-client-fx", StringComparer.OrdinalIgnoreCase))
                 return LithTechClientFxExporter.Export(Option("--texture-archives"), Option("--query"),
-                    Option("--output"), Option("--asset-root"), Option("--texture-output"));
+                    Option("--output"), Option("--asset-root"), Option("--texture-output"),
+                    args.Contains("--allow-missing", StringComparer.OrdinalIgnoreCase));
             if (args.Contains("--extract-rez-resource", StringComparer.OrdinalIgnoreCase))
             {
                 var extractArchive = new RezArchiveReader().Read(Path.GetFullPath(Option("--archive")));
@@ -184,7 +185,8 @@ internal static class LithTechWorldBundleCommand
             WriteIfChanged(Path.Combine(bundle, "materials.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { entries }, options)));
             WriteIfChanged(Path.Combine(bundle, "world.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {
                 version = 85, resource, archive = Path.GetFileName(archivePath),
-                worldSha256 = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant(), textures = entries.Count
+                worldSha256 = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant(), textures = entries.Count,
+                effectNames = ReadEffectNames(data)
             }, options)));
             Console.WriteLine($"Exported {resource}: {entries.Count} textures -> {bundle}");
             return 0;
@@ -196,6 +198,50 @@ internal static class LithTechWorldBundleCommand
     {
         if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) return;
         File.WriteAllBytes(path, bytes);
+    }
+
+    static string[] ReadEffectNames(byte[] data)
+    {
+        using var reader = new BinaryReader(new MemoryStream(data), Encoding.ASCII);
+        string ReadString()
+        {
+            int length = reader.ReadUInt16();
+            byte[] bytes = reader.ReadBytes(length);
+            if (bytes.Length != length) throw new EndOfStreamException();
+            return Encoding.ASCII.GetString(bytes).TrimEnd('\0');
+        }
+        reader.BaseStream.Position = 4;
+        uint offset = reader.ReadUInt32();
+        if (offset < 60 || offset >= data.Length) throw new InvalidDataException("Invalid object offset.");
+        reader.BaseStream.Position = offset;
+        uint count = reader.ReadUInt32();
+        if (count > 1_000_000) throw new InvalidDataException("Invalid object count.");
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (uint i = 0; i < count; i++)
+        {
+            int length = reader.ReadUInt16();
+            long end = reader.BaseStream.Position + length;
+            string type = ReadString();
+            uint properties = reader.ReadUInt32();
+            if (properties > 1_000_000) throw new InvalidDataException("Invalid property count.");
+            for (uint j = 0; j < properties; j++)
+            {
+                string name = ReadString();
+                reader.ReadByte(); reader.ReadUInt32();
+                int size = reader.ReadUInt16();
+                byte[] value = reader.ReadBytes(size);
+                if (value.Length != size) throw new EndOfStreamException();
+                if (type == "SpecialFX" && name == "FxName" && size >= 2)
+                {
+                    int chars = BinaryPrimitives.ReadUInt16LittleEndian(value);
+                    if (chars > size - 2) throw new InvalidDataException("Invalid effect name.");
+                    string effect = Encoding.ASCII.GetString(value, 2, chars).TrimEnd('\0');
+                    if (effect.Length > 0) names.Add(effect);
+                }
+            }
+            if (reader.BaseStream.Position != end) throw new InvalidDataException("Invalid object record.");
+        }
+        return names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     static HashSet<string> ReadTexturePaths(byte[] data)
