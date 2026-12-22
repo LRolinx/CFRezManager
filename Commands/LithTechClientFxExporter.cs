@@ -145,8 +145,11 @@ internal static class LithTechClientFxExporter
                 if (type is "LTBModel" or "ModelParticleSystem")
                 {
                     if (!string.IsNullOrEmpty(Text("AniName"))) Limit("model animation");
-                    if (Nonzero("MinAngularVelocity") && P("MinAngularVelocity")?.type == 4 ||
-                        Nonzero("MaxAngularVelocity") && P("MaxAngularVelocity")?.type == 4) Limit("3D particle rotation");
+                    if (type == "ModelParticleSystem" && new[] { "MinAngularVelocity", "MaxAngularVelocity" }.Any(key =>
+                        P(key) is { type: 4 } p && (Convert.FromBase64String(p.data).Length != 12 ||
+                        Floats(Convert.FromBase64String(p.data)).Any(v => !float.IsFinite(v))))) Limit("3D particle rotation");
+                    if (type == "LTBModel" && (Nonzero("MinAngularVelocity") && P("MinAngularVelocity")?.type == 4 ||
+                        Nonzero("MaxAngularVelocity") && P("MaxAngularVelocity")?.type == 4)) Limit("3D particle rotation");
                     if (type == "ModelParticleSystem" && Enumerable.Range(1, 4).Any(i => Reference(Text("Skin" + i)) != null ||
                         Reference(Text("SpriteSkin" + i)) != null)) Limit("multiple model skins");
                 }
