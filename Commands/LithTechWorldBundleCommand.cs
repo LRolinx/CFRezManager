@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -13,7 +14,8 @@ namespace CFRezManager;
 internal static class LithTechWorldBundleCommand
 {
     private sealed record Entry(string name, string source, string texture, string template, string sha256, string archive,
-        int alphaRef, string[]? frames = null, int frameRate = 0);
+        int alphaRef, string[]? frames = null, int frameRate = 0,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? resolvedSource = null);
 
     private static int ReadAlphaRef(byte[] bytes)
     {
@@ -133,6 +135,11 @@ internal static class LithTechWorldBundleCommand
             var paths = ReadTexturePaths(data, out var surfaceEffects);
             var wanted = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
             var matches = new Dictionary<string, List<(RezArchive archive, RezFileNode file)>>(StringComparer.OrdinalIgnoreCase);
+            // Some source names omit an underscore. Only accept a unique full-path variant.
+            static string WithoutUnderscores(string path) => path.Replace("_", "");
+            var variants = paths.GroupBy(WithoutUnderscores, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
+            var aliases = new Dictionary<string, List<(RezArchive archive, RezFileNode file)>>(StringComparer.OrdinalIgnoreCase);
             var archives = new[] { archivePath }.Concat(Directory.EnumerateFiles(archiveDirectory, "*", SearchOption.TopDirectoryOnly)
                 .Where(p => p.EndsWith(".rez", StringComparison.OrdinalIgnoreCase)).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
                 .Distinct(StringComparer.OrdinalIgnoreCase);
@@ -142,12 +149,30 @@ internal static class LithTechWorldBundleCommand
                 foreach (var file in Files(current.Root))
                 {
                     string full = file.FullPath.Replace('\\', '/').Trim('/');
-                    if (!wanted.Contains(full)) continue;
-                    if (!matches.TryGetValue(full, out var list)) matches.Add(full, list = new());
-                    list.Add((current, file));
+                    if (wanted.Contains(full))
+                    {
+                        if (!matches.TryGetValue(full, out var list)) matches.Add(full, list = new());
+                        list.Add((current, file));
+                    }
+                    if (variants.TryGetValue(WithoutUnderscores(full), out var names))
+                    {
+                        foreach (string name in names)
+                        {
+                            if (string.Equals(name, full, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!aliases.TryGetValue(name, out var list)) aliases.Add(name, list = new());
+                            list.Add((current, file));
+                        }
+                    }
                 }
             }
-            var resolved = new List<(string path, string name, byte[] bytes, string hash, string archive)>();
+            foreach (var alias in aliases)
+            {
+                if (matches.ContainsKey(alias.Key)) continue;
+                var distinct = alias.Value.Select(v => v.file.FullPath.Replace('\\', '/').Trim('/'))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                if (distinct.Length == 1) matches.Add(alias.Key, alias.Value);
+            }
+            var resolved = new List<(string path, string name, byte[] bytes, string hash, string archive, string? source)>();
             var missingTextures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool allowMissingTextures = args.Contains("--allow-missing-textures", StringComparer.OrdinalIgnoreCase);
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -179,7 +204,9 @@ internal static class LithTechWorldBundleCommand
                     name += "_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..8].ToLowerInvariant();
                     if (!usedNames.Add(name)) throw new InvalidDataException("Texture name collision: " + path);
                 }
-                resolved.Add((path, name, selected ?? Array.Empty<byte>(), hash ?? "", selectedArchive ?? ""));
+                string? actualSource = candidates.Count == 0 ? null : candidates[0].file.FullPath.Replace('\\', '/').Trim('/');
+                if (string.Equals(actualSource, path, StringComparison.OrdinalIgnoreCase)) actualSource = null;
+                resolved.Add((path, name, selected ?? Array.Empty<byte>(), hash ?? "", selectedArchive ?? "", actualSource));
             }
             var sprites = new Dictionary<string, LithTechSpriteDocument>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in resolved.Where(i => i.bytes.Length > 0 && i.path.EndsWith(".spr", StringComparison.OrdinalIgnoreCase)))
@@ -257,7 +284,7 @@ internal static class LithTechWorldBundleCommand
                 byte[] alphaSource = animated ? frameBytes[sprite!.FramePaths[0].Replace('\\', '/').Trim('/')] : item.bytes;
                 entries.Add(new Entry(item.name, item.path, frameNames[0], "", item.hash, item.archive,
                     alphaSource.Length > 0 ? ReadAlphaRef(alphaSource) : -1,
-                    animated ? frameNames.ToArray() : null, animated ? sprite!.FrameRate : 0));
+                    animated ? frameNames.ToArray() : null, animated ? sprite!.FrameRate : 0, item.source));
             }
             var options = new JsonSerializerOptions { WriteIndented = true };
             WriteIfChanged(Path.Combine(bundle, "materials.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { entries }, options)));

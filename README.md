@@ -88,7 +88,7 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-catalog 
 dotnet run --project .\CFRezManager.csproj -c Release -- --extract-world-catalog --texture-archives "<REZ目录>" --output "D:\.Temp\cf-world-catalog-data"
 ~~~
 
-Unity 场景重建可一次导出原始世界和所有引用贴图。贴图按完整路径跨 REZ 包匹配，内容冲突时停止。输出包含来源和哈希清单。
+Unity 场景重建可一次导出原始世界和所有引用贴图。贴图优先按完整路径跨 REZ 包匹配。缺少精确路径时，允许唯一的下划线差异路径，实际来源记在 `resolvedSource`。内容冲突时停止。输出包含来源和哈希清单。
 
 世界表面引用 SPR 时会导出其全部 DTX 帧和帧率。使用 `--allow-missing-textures` 可为缺失资源生成紫黑棋盘，并在 `world.json` 的 `missingTextures` 中记录路径。默认遇到缺失贴图时停止。
 

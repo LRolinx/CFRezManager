@@ -81,7 +81,7 @@ To extract all catalogued v85 worlds for offline inspection, use
 `--extract-world-catalog --texture-archives "<REZ directory>" --output "D:\\.Temp\\cf-world-catalog-data"`.
 Files are named by map ID.
 
-Export a world and its referenced textures for Unity in one operation. Textures are matched by full resource path across REZ archives. Conflicting copies stop the export. The bundle includes source and hash manifests.
+Export a world and its referenced textures for Unity in one operation. Textures are matched by full resource path across REZ archives. A unique path differing only in underscores is accepted when the exact path is absent and recorded as `resolvedSource`. Conflicting copies stop the export. The bundle includes source and hash manifests.
 
 ```powershell
 dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle --archive "<archive.rez>" --resource "TRANSPORTSHIP.DAT" --texture-archives "<REZ directory>" --output "<data directory>" --world-file ShipWorld.dat --texture-output "<texture directory>" --asset-root "Assets/_Project/Art/Maps/Ship/WorldTextures"
