@@ -74,6 +74,14 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-obj --source-r
 
 ## 原始世界与贴图导出
 
+Unity 场景重建可一次导出原始世界和所有引用贴图。贴图按完整路径跨 REZ 包匹配，内容冲突时停止。输出包含来源和哈希清单。
+
+```powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle --archive "<archive.rez>" --resource "TRANSPORTSHIP.DAT" --texture-archives "<REZ目录>" --output "<数据目录>" --world-file ShipWorld.dat --texture-output "<贴图目录>" --asset-root "Assets/_Project/Art/Maps/Ship/WorldTextures"
+```
+
+使用 `--search-rez-resource --texture-archives "<REZ目录>" --query "名称1;名称2" --output "<报告.json>"` 查询包内资源。Unity 的重建脚本和配置见 UCFS 项目的 `Tools/ShipMap/README.md`。
+
 保留完整 DAT 数据可供 Unity 重建模型原点、UV 和光照信息。
 
 ```powershell

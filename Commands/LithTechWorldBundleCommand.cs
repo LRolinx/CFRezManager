@@ -1,0 +1,234 @@
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Windows.Media.Imaging;
+
+namespace CFRezManager;
+
+// Exports a self-contained Unity input bundle from exact REZ resource paths.
+internal static class LithTechWorldBundleCommand
+{
+    private sealed record Entry(string name, string source, string texture, string template, string sha256, string archive);
+
+    public static bool IsInvocation(string[] args) =>
+        args.Contains("--export-world-bundle", StringComparer.OrdinalIgnoreCase) ||
+        args.Contains("--search-rez-resource", StringComparer.OrdinalIgnoreCase);
+
+    public static int Run(string[] args)
+    {
+        try
+        {
+            string Option(string key)
+            {
+                int i = Array.FindIndex(args, a => a.Equals(key, StringComparison.OrdinalIgnoreCase));
+                if (i < 0 || i + 1 >= args.Length || args[i + 1].StartsWith("--"))
+                    throw new ArgumentException("Missing " + key);
+                return args[i + 1];
+            }
+            if (args.Contains("--search-rez-resource", StringComparer.OrdinalIgnoreCase))
+            {
+                string directory = Path.GetFullPath(Option("--texture-archives"));
+                string[] queries = Option("--query").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                static IEnumerable<RezFileNode> SearchFiles(RezDirectoryNode dir) => dir.Children.SelectMany(n => n switch
+                {
+                    RezFileNode f => new[] { f },
+                    RezDirectoryNode d => SearchFiles(d),
+                    _ => Enumerable.Empty<RezFileNode>()
+                });
+                var searchMatches = new List<object>();
+                var index = new RezArchiveReader();
+                foreach (string path in Directory.EnumerateFiles(directory).Where(p => p.EndsWith(".rez", StringComparison.OrdinalIgnoreCase)))
+                    foreach (var file in SearchFiles(index.Read(path).Root))
+                        if (queries.Any(q => file.FullPath.Contains(q, StringComparison.OrdinalIgnoreCase)))
+                            searchMatches.Add(new { archive = Path.GetFileName(path), resource = file.FullPath, size = file.Size });
+                File.WriteAllText(Path.GetFullPath(Option("--output")),
+                    JsonSerializer.Serialize(searchMatches, new JsonSerializerOptions { WriteIndented = true }));
+                Console.WriteLine($"Found {searchMatches.Count} resources.");
+                return 0;
+            }
+            string archivePath = Path.GetFullPath(Option("--archive"));
+            string resource = Option("--resource").Replace('\\', '/').Trim('/');
+            string archiveDirectory = Path.GetFullPath(Option("--texture-archives"));
+            string bundle = Path.GetFullPath(Option("--output"));
+            string textureOutput = Path.GetFullPath(Option("--texture-output"));
+            string assetRoot = Option("--asset-root").Replace('\\', '/').TrimEnd('/');
+            string outputWorldFile = args.Contains("--world-file", StringComparer.OrdinalIgnoreCase) ? Option("--world-file") : "World.dat";
+            if (Path.GetFileName(outputWorldFile) != outputWorldFile || !outputWorldFile.EndsWith(".dat", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("--world-file must be a DAT filename.");
+            if (!assetRoot.StartsWith("Assets/", StringComparison.Ordinal) || assetRoot.Split('/').Contains(".."))
+                throw new ArgumentException("--asset-root must be a Unity Assets path.");
+
+            var reader = new RezArchiveReader();
+            var archive = reader.Read(archivePath);
+            static IEnumerable<RezFileNode> Files(RezDirectoryNode dir) => dir.Children.SelectMany(n => n switch
+            {
+                RezFileNode f => new[] { f },
+                RezDirectoryNode d => Files(d),
+                _ => Enumerable.Empty<RezFileNode>()
+            });
+            var worldFile = Files(archive.Root).SingleOrDefault(f => f.FullPath.Equals(resource, StringComparison.OrdinalIgnoreCase))
+                ?? throw new FileNotFoundException("World resource not found: " + resource);
+            byte[] raw;
+            using (var stream = RezArchiveReader.OpenFileRead(archive, worldFile))
+            using (var buffer = new MemoryStream())
+            {
+                stream.CopyTo(buffer);
+                raw = buffer.ToArray();
+            }
+            byte[] data = LzmaAloneDecoder.TryPrepareData(raw, 512L * 1024 * 1024)
+                ?? throw new InvalidDataException("World decompression failed.");
+            var paths = ReadTexturePaths(data);
+            var wanted = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+            var matches = new Dictionary<string, List<(RezArchive archive, RezFileNode file)>>(StringComparer.OrdinalIgnoreCase);
+            var archives = new[] { archivePath }.Concat(Directory.EnumerateFiles(archiveDirectory, "*", SearchOption.TopDirectoryOnly)
+                .Where(p => p.EndsWith(".rez", StringComparison.OrdinalIgnoreCase)).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in archives)
+            {
+                var current = path.Equals(archivePath, StringComparison.OrdinalIgnoreCase) ? archive : reader.Read(path);
+                foreach (var file in Files(current.Root))
+                {
+                    string full = file.FullPath.Replace('\\', '/').Trim('/');
+                    if (!wanted.Contains(full)) continue;
+                    if (!matches.TryGetValue(full, out var list)) matches.Add(full, list = new());
+                    list.Add((current, file));
+                }
+            }
+            var resolved = new List<(string path, string name, byte[] bytes, string hash, string archive)>();
+            var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in paths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!matches.TryGetValue(path, out var candidates))
+                    throw new FileNotFoundException("Missing exact texture resource: " + path);
+                byte[]? selected = null;
+                string? hash = null, selectedArchive = null;
+                foreach (var candidate in candidates)
+                {
+                    using var stream = RezArchiveReader.OpenFileRead(candidate.archive, candidate.file);
+                    using var buffer = new MemoryStream();
+                    stream.CopyTo(buffer);
+                    byte[] bytes = buffer.ToArray();
+                    string digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+                    if (hash != null && hash != digest)
+                        throw new InvalidDataException("Conflicting copies of " + path + ". Supply a texture directory with the intended archive set.");
+                    if (selected == null) { selected = bytes; hash = digest; selectedArchive = Path.GetFileName(candidate.archive.FilePath); }
+                }
+                string name = new string(Path.GetFileNameWithoutExtension(path).Select(c =>
+                    char.IsLetterOrDigit(c) || c == '_' || c == '-' ? c : '_').ToArray());
+                if (!usedNames.Add(name))
+                {
+                    name += "_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..8].ToLowerInvariant();
+                    if (!usedNames.Add(name)) throw new InvalidDataException("Texture name collision: " + path);
+                }
+                resolved.Add((path, name, selected!, hash!, selectedArchive!));
+            }
+            // Decode every texture before writing the bundle.
+            var images = resolved.Select(item => DtxThumbnailDecoder.TryDecodeOriginal(item.bytes) as BitmapSource
+                ?? throw new InvalidDataException("DTX decode failed.")).ToArray();
+            Directory.CreateDirectory(bundle);
+            Directory.CreateDirectory(textureOutput);
+            WriteIfChanged(Path.Combine(bundle, outputWorldFile), data);
+            var entries = new List<Entry>();
+            for (int i = 0; i < resolved.Count; i++)
+            {
+                var item = resolved[i];
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(images[i]));
+                using var output = new MemoryStream();
+                encoder.Save(output);
+                WriteIfChanged(Path.Combine(textureOutput, item.name + ".png"), output.ToArray());
+                entries.Add(new Entry(item.name, item.path, assetRoot + "/" + item.name + ".png", "", item.hash, item.archive));
+            }
+            var options = new JsonSerializerOptions { WriteIndented = true };
+            WriteIfChanged(Path.Combine(bundle, "materials.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { entries }, options)));
+            WriteIfChanged(Path.Combine(bundle, "world.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {
+                version = 85, resource, archive = Path.GetFileName(archivePath),
+                worldSha256 = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant(), textures = entries.Count
+            }, options)));
+            Console.WriteLine($"Exported {resource}: {entries.Count} textures -> {bundle}");
+            return 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+    }
+
+    static void WriteIfChanged(string path, byte[] bytes)
+    {
+        if (File.Exists(path) && File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) return;
+        File.WriteAllBytes(path, bytes);
+    }
+
+    static HashSet<string> ReadTexturePaths(byte[] data)
+    {
+        using var r = new BinaryReader(new MemoryStream(data), Encoding.ASCII);
+        void Skip(long n)
+        {
+            if (n < 0 || n > r.BaseStream.Length - r.BaseStream.Position) throw new EndOfStreamException();
+            r.BaseStream.Position += n;
+        }
+        int Count()
+        {
+            uint n = r.ReadUInt32();
+            if (n > 16_000_000) throw new InvalidDataException("Invalid world count.");
+            return (int)n;
+        }
+        string Str()
+        {
+            int n = r.ReadUInt16();
+            byte[] bytes = r.ReadBytes(n);
+            if (bytes.Length != n) throw new EndOfStreamException();
+            return Encoding.ASCII.GetString(bytes).TrimEnd('\0');
+        }
+        void Group()
+        {
+            Str(); Skip(12); Skip(Count());
+            int sections = Count();
+            for (int i = 0; i < sections; i++)
+            {
+                int maps = Count();
+                for (int j = 0; j < maps; j++) { Skip(16); Skip(Count()); }
+            }
+        }
+        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Node()
+        {
+            Skip(24);
+            int sections = Count();
+            for (int i = 0; i < sections; i++)
+            {
+                string a = Str(), b = Str();
+                int shader = r.ReadByte();
+                Count(); Str(); Skip(8); Skip(Count());
+                if (shader is 1 or 4 or 8 or 9)
+                {
+                    if (a.Length > 0) paths.Add(a.Replace('\\', '/').Trim('/'));
+                    if (shader is 8 or 9 && b.Length > 0) paths.Add(b.Replace('\\', '/').Trim('/'));
+                }
+            }
+            Skip((long)Count() * 68); Skip((long)Count() * 16);
+            int portals = Count();
+            for (int i = 0; i < portals; i++) { Skip(r.ReadByte() * 12L); Skip(16); }
+            int occluders = Count();
+            for (int i = 0; i < occluders; i++) { Skip(r.ReadByte() * 12L); Skip(20); }
+            int groups = Count();
+            for (int i = 0; i < groups; i++) Group();
+            Skip(9);
+        }
+        if (r.ReadUInt32() != 85) throw new InvalidDataException("Expected world v85.");
+        Skip(20);
+        uint offset = r.ReadUInt32();
+        if (offset < 60 || offset >= data.Length) throw new InvalidDataException("Invalid render offset.");
+        r.BaseStream.Position = offset;
+        int nodes = Count();
+        for (int i = 0; i < nodes; i++) Node();
+        int models = Count();
+        for (int i = 0; i < models; i++)
+        {
+            Str();
+            int children = Count();
+            for (int j = 0; j < children; j++) Node();
+            if (Count() != 0) throw new InvalidDataException("Nested world models are unsupported.");
+        }
+        return paths;
+    }
+}

@@ -74,6 +74,14 @@ World sections are compacted to their referenced vertices. OBJ does not include 
 
 ## Original world and texture export
 
+Export a world and its referenced textures for Unity in one operation. Textures are matched by full resource path across REZ archives. Conflicting copies stop the export. The bundle includes source and hash manifests.
+
+```powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle --archive "<archive.rez>" --resource "TRANSPORTSHIP.DAT" --texture-archives "<REZ directory>" --output "<data directory>" --world-file ShipWorld.dat --texture-output "<texture directory>" --asset-root "Assets/_Project/Art/Maps/Ship/WorldTextures"
+```
+
+Use `--search-rez-resource --texture-archives "<REZ directory>" --query "name1;name2" --output "<report.json>"` to search archives. The UCFS reconstruction script is documented in `Tools/ShipMap/README.md` in that project.
+
 Export the full DAT to retain world model origins, UVs and lighting data for scene reconstruction.
 
 ```powershell
