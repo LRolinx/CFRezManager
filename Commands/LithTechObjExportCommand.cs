@@ -12,7 +12,7 @@ internal static class LithTechObjExportCommand
 
     private readonly record struct ModelObjExportJob(ExplorerItem Item, string RelativePath);
 
-    private sealed record Options(string SourceRoot, IReadOnlyList<string> ModelQueries, string OutputPath, string? TextureContext, bool BlenderData)
+    private sealed record Options(string SourceRoot, IReadOnlyList<string> ModelQueries, string OutputPath, string? TextureContext, bool BlenderData, bool NativeCoordinates, string? TextureRoot)
     {
         public string ModelQueryDescription => string.Join(" | ", ModelQueries);
     }
@@ -70,6 +70,7 @@ internal static class LithTechObjExportCommand
         var modelQueries = new List<string>();
         string? outputPath = null;
         var textureContexts = new List<string>();
+        string? textureRoot = null;
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -107,7 +108,13 @@ internal static class LithTechObjExportCommand
                 continue;
             }
 
-            if (arg.Equals("--blender-data", StringComparison.OrdinalIgnoreCase)) continue;
+            if (TryReadOptionValue(args, ref index, "--texture-root", out string? textureRootValue))
+            {
+                textureRoot = textureRootValue;
+                continue;
+            }
+
+            if (arg.Equals("--blender-data", StringComparison.OrdinalIgnoreCase) || arg.Equals("--native-coordinates", StringComparison.OrdinalIgnoreCase)) continue;
             if (modelQueries.Count == 0)
             {
                 modelQueries.Add(arg);
@@ -117,6 +124,10 @@ internal static class LithTechObjExportCommand
                 outputPath = arg;
             }
         }
+
+        if (args.Contains("--blender-data", StringComparer.OrdinalIgnoreCase) &&
+            args.Contains("--native-coordinates", StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException("--native-coordinates cannot be combined with --blender-data.");
 
         UserSettings settings = UserSettings.Load();
         sourceRoot ??= Directory.Exists(settings.LastRezDirectory)
@@ -149,7 +160,8 @@ internal static class LithTechObjExportCommand
 
         string? textureContext = textureContexts.Count == 0 ? null : string.Join(';', textureContexts);
         return new Options(Path.GetFullPath(sourceRoot), modelQueries.ToArray(), Path.GetFullPath(outputPath), textureContext,
-            args.Contains("--blender-data", StringComparer.OrdinalIgnoreCase));
+            args.Contains("--blender-data", StringComparer.OrdinalIgnoreCase),
+            args.Contains("--native-coordinates", StringComparer.OrdinalIgnoreCase), textureRoot);
     }
 
     private static bool TryReadOptionValue(string[] args, ref int index, string optionName, out string? value)
@@ -273,6 +285,22 @@ internal static class LithTechObjExportCommand
                 document is not null)
             {
                 document = ApplyLtcShapeTextureBindings(job.Item, document, ltcItemsByPath);
+                if (document.StorageDescription.Contains("DAT world", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(options.TextureRoot))
+                {
+                    string textureRoot = NormalizePath(options.TextureRoot).TrimEnd('/');
+                    document = document with
+                    {
+                        Meshes = document.Meshes.Select(mesh => string.IsNullOrWhiteSpace(mesh.TexturePath)
+                            ? mesh
+                            : mesh with
+                            {
+                                TexturePath = mesh.TexturePath.StartsWith(textureRoot + "/", StringComparison.OrdinalIgnoreCase)
+                                    ? mesh.TexturePath
+                                    : textureRoot + "/" + mesh.TexturePath.TrimStart('/')
+                            }).ToArray()
+                    };
+                }
                 sources.Add(new LithTechObjExportSource(
                     CreateObjSourceName(job),
                     GetObjSourceResourcePath(job.Item),
@@ -317,7 +345,7 @@ internal static class LithTechObjExportCommand
 
         LithTechObjExportResult result = options.BlenderData
             ? LithTechObjExporter.ExportForBlender(options.OutputPath, sources)
-            : LithTechObjExporter.Export(options.OutputPath, sources);
+            : LithTechObjExporter.Export(options.OutputPath, sources, options.NativeCoordinates);
         if (result.MissingTextureCount > 0)
         {
             Console.Error.WriteLine($"Warning: OBJ exported with missing textures on {result.MissingTextureCount} mesh(es). " +

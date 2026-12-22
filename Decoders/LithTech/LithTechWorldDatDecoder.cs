@@ -228,7 +228,40 @@ internal static class LithTechWorldDatDecoder
                 string sectionName = string.IsNullOrWhiteSpace(section.TexturePath)
                     ? $"{meshName} / Section {i + 1}"
                     : $"{meshName} / {Path.GetFileNameWithoutExtension(section.TexturePath)}";
-                meshes.Add(new LithTechMesh(sectionName, vertices, indices, textureCoordinates, section.TexturePath));
+                // Render sections share a node's vertex buffer. Keep only referenced,
+                // finite vertices so unrelated corrupt entries do not discard a section.
+                var compactVertices = new List<LithTechVector3>();
+                var compactUvs = new List<LithTechVector2>();
+                var compactIndices = new List<int>();
+                var remap = new Dictionary<int, int>();
+                for (int triangle = 0; triangle + 2 < indices.Count; triangle += 3)
+                {
+                    int a = indices[triangle], b = indices[triangle + 1], c = indices[triangle + 2];
+                    if (!IsFiniteVertex(a) || !IsFiniteVertex(b) || !IsFiniteVertex(c)) continue;
+                    compactIndices.Add(Remap(a));
+                    compactIndices.Add(Remap(b));
+                    compactIndices.Add(Remap(c));
+                }
+                if (compactIndices.Count >= 3)
+                    meshes.Add(new LithTechMesh(sectionName, compactVertices, compactIndices, compactUvs, section.TexturePath));
+
+                bool IsFiniteVertex(int index)
+                {
+                    var v = vertices[index];
+                    var uv = textureCoordinates[index];
+                    return double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z) &&
+                           double.IsFinite(uv.X) && double.IsFinite(uv.Y);
+                }
+
+                int Remap(int index)
+                {
+                    if (remap.TryGetValue(index, out int mapped)) return mapped;
+                    mapped = compactVertices.Count;
+                    remap.Add(index, mapped);
+                    compactVertices.Add(vertices[index]);
+                    compactUvs.Add(textureCoordinates[index]);
+                    return mapped;
+                }
             }
         }
     }

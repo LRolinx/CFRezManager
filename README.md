@@ -60,6 +60,18 @@ CFRezManager/
 └── CFRezManager.sln       Visual Studio 解决方案
 ```
 
+## 地图 OBJ 导出
+
+命令行可从资源目录导出 LithTech DAT 地图。指定精确的资源路径可以避免同名文件匹配。
+
+```powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-obj --source-root "<资源目录>" --model "rf022/TRANSPORTSHIP.DAT" --native-coordinates --texture-root "rf013" --output "<输出目录>\ShipWorld.obj"
+```
+
+`--native-coordinates` 保留原始坐标和比例。默认导出仍会居中并缩放至适合 Blender 的尺寸。此参数不能与 `--blender-data` 同用。`--texture-root` 为 DAT 中的贴图引用添加资源路径前缀，可用于指定 REZ 包。不同贴图可能来自不同包，未解析的引用记录在导出报告中。
+
+地图导出按区块压缩顶点并保留有效三角面。DAT 的光照信息和动态对象行为不会写入 OBJ。
+
 ## Star History
 
 <a href="https://www.star-history.com/#LRolinx/CFRezManager&amp;Date">

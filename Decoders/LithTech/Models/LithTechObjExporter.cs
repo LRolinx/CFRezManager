@@ -137,8 +137,8 @@ internal static class LithTechObjExporter
         (0.47, 0.83, 0.84)
     ];
 
-    public static LithTechObjExportResult Export(string objPath, IReadOnlyList<LithTechObjExportSource> sources)
-        => ExportCore(objPath, sources, null);
+    public static LithTechObjExportResult Export(string objPath, IReadOnlyList<LithTechObjExportSource> sources, bool nativeCoordinates = false)
+        => ExportCore(objPath, sources, null, nativeCoordinates);
 
     internal static LithTechObjExportResult ExportForBlender(string objPath, IReadOnlyList<LithTechObjExportSource> sources)
     {
@@ -146,7 +146,7 @@ internal static class LithTechObjExporter
         return ExportCore(objPath, rig.Sources, rig);
     }
 
-    private static LithTechObjExportResult ExportCore(string objPath, IReadOnlyList<LithTechObjExportSource> sources, BlenderRigWriter? rig)
+    private static LithTechObjExportResult ExportCore(string objPath, IReadOnlyList<LithTechObjExportSource> sources, BlenderRigWriter? rig, bool nativeCoordinates = false)
     {
         if (sources.Count == 0)
         {
@@ -182,12 +182,14 @@ internal static class LithTechObjExporter
         var textureReports = new List<ObjTextureReport>();
         var textureSlotReports = new List<ObjTextureSlotReport>();
         var invalidGeometryMeshes = new List<ObjInvalidMeshReport>();
-        ExportTransform transform = CalculateExportTransform(sources);
+        ExportTransform transform = nativeCoordinates ? new ExportTransform(0, 0, 0, 1) : CalculateExportTransform(sources);
         var rigMeshes = new Dictionary<LithTechMesh, string>(ReferenceEqualityComparer.Instance);
 
         using var objWriter = new StreamWriter(fullObjPath, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         objWriter.WriteLine("# Exported by CF Rez Manager");
-        objWriter.WriteLine($"# Coordinates centered and scaled by {transform.Scale.ToString("G17", CultureInfo.InvariantCulture)} for Blender import.");
+        objWriter.WriteLine(nativeCoordinates
+            ? "# Native LithTech coordinates."
+            : $"# Coordinates centered and scaled by {transform.Scale.ToString("G17", CultureInfo.InvariantCulture)} for Blender import.");
         objWriter.WriteLine($"mtllib {ToObjPath(Path.GetFileName(mtlPath))}");
 
         int vertexOffset = 0;
@@ -810,6 +812,10 @@ internal static class LithTechObjExporter
             yield break;
         }
 
+        if (source.Document.StorageDescription.Contains("DAT world", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(mesh.TexturePath) && yielded.Add(mesh.TexturePath))
+            yield return mesh.TexturePath;
+
         if (!string.IsNullOrWhiteSpace(mesh.TexturePath))
         {
             foreach (string candidate in ExpandTextureNameCandidates(mesh.TexturePath))
@@ -820,6 +826,11 @@ internal static class LithTechObjExporter
                 }
             }
         }
+
+        // DAT render sections already name their diffuse texture. Avoid assigning
+        // an unrelated model-wide texture when that section cannot be resolved.
+        if (source.Document.StorageDescription.Contains("DAT world", StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(mesh.TexturePath)) yield break;
 
         if (mesh.MaterialHints is not null)
         {

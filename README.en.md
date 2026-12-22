@@ -60,6 +60,18 @@ CFRezManager/
 └── CFRezManager.sln       Visual Studio solution
 ```
 
+## Map OBJ export
+
+The command-line exporter accepts LithTech DAT worlds. Use an exact resource path to avoid matching files with the same name.
+
+```powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-obj --source-root "<resource directory>" --model "rf022/TRANSPORTSHIP.DAT" --native-coordinates --texture-root "rf013" --output "<output directory>\ShipWorld.obj"
+```
+
+`--native-coordinates` preserves the source coordinate system and scale. The default export remains centered and scaled for Blender. It cannot be combined with `--blender-data`. For DAT worlds, `--texture-root` prefixes texture references with a resource path such as an archive name. Textures can reside in several archives. Unresolved references appear in the export report.
+
+World sections are compacted to their referenced vertices. OBJ does not include world lighting data or dynamic object behavior.
+
 ## Star History
 
 <a href="https://www.star-history.com/#LRolinx/CFRezManager&amp;Date">
