@@ -30,6 +30,7 @@ internal static class LithTechWorldBundleCommand
     public static bool IsInvocation(string[] args) =>
         args.Contains("--export-world-bundle", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--export-world-catalog", StringComparer.OrdinalIgnoreCase) ||
+        args.Contains("--extract-world-catalog", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--inspect-client-fx", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--search-rez-resource", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--extract-rez-resource", StringComparer.OrdinalIgnoreCase) ||
@@ -48,6 +49,8 @@ internal static class LithTechWorldBundleCommand
             }
             if (args.Contains("--export-world-catalog", StringComparer.OrdinalIgnoreCase))
                 return LithTechWorldCatalog.Export(Option("--texture-archives"), Option("--output"));
+            if (args.Contains("--extract-world-catalog", StringComparer.OrdinalIgnoreCase))
+                return LithTechWorldCatalog.Extract(Option("--texture-archives"), Option("--output"));
             if (args.Contains("--inspect-client-fx", StringComparer.OrdinalIgnoreCase))
                 return LithTechClientFxExporter.Inspect(Option("--texture-archives"), Option("--query"), Option("--output"));
             if (args.Contains("--export-client-fx", StringComparer.OrdinalIgnoreCase))

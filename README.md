@@ -82,6 +82,12 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-catalog 
 
 清单包含训练、人机和其他世界资源。命令检查世界头和对象表，尚未逐个验证渲染数据或联机可用性。
 
+需要离线检查全部世界时，可按地图 ID 解压 DAT。输出目录中的文件名为地图 ID。
+
+~~~powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --extract-world-catalog --texture-archives "<REZ目录>" --output "D:\.Temp\cf-world-catalog-data"
+~~~
+
 Unity 场景重建可一次导出原始世界和所有引用贴图。贴图按完整路径跨 REZ 包匹配，内容冲突时停止。输出包含来源和哈希清单。
 
 ```powershell

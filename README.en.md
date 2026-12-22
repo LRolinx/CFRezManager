@@ -74,6 +74,10 @@ World sections are compacted to their referenced vertices. OBJ does not include 
 
 ## Original world and texture export
 
+To extract all catalogued v85 worlds for offline inspection, use
+`--extract-world-catalog --texture-archives "<REZ directory>" --output "D:\\.Temp\\cf-world-catalog-data"`.
+Files are named by map ID.
+
 Export a world and its referenced textures for Unity in one operation. Textures are matched by full resource path across REZ archives. Conflicting copies stop the export. The bundle includes source and hash manifests.
 
 ```powershell

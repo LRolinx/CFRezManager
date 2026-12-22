@@ -9,6 +9,44 @@ internal static class LithTechWorldCatalog
 {
     private sealed record Row(string Id, string Archive, string Resource, string Hash, int Spawns);
 
+    public static int Extract(string directory, string output)
+    {
+        string destination = Path.GetFullPath(output);
+        Directory.CreateDirectory(destination);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reader = new RezArchiveReader();
+        static IEnumerable<RezFileNode> Files(RezDirectoryNode dir) => dir.Children.SelectMany(n => n switch
+        {
+            RezFileNode f => new[] { f },
+            RezDirectoryNode d => Files(d),
+            _ => Enumerable.Empty<RezFileNode>()
+        });
+        foreach (string path in Directory.EnumerateFiles(Path.GetFullPath(directory))
+                     .Where(p => p.EndsWith(".rez", StringComparison.OrdinalIgnoreCase))
+                     .OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+        {
+            var archive = reader.Read(path);
+            foreach (var file in Files(archive.Root).Where(f =>
+                         f.Extension.Equals("dat", StringComparison.OrdinalIgnoreCase) && f.Size >= 60))
+            {
+                using var source = RezArchiveReader.OpenFileRead(archive, file);
+                using var buffer = new MemoryStream();
+                source.CopyTo(buffer);
+                byte[]? data = LzmaAloneDecoder.TryPrepareData(buffer.ToArray(), 512L * 1024 * 1024);
+                if (data == null || data.Length < 60 || BinaryPrimitives.ReadUInt32LittleEndian(data) != 85 ||
+                    !TryCountSpawns(data, out _)) continue;
+                string id = Path.GetFileNameWithoutExtension(file.Name).ToUpperInvariant();
+                if (id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_') || !seen.Add(id))
+                    throw new InvalidDataException("Invalid or duplicate world ID: " + id);
+                string target = Path.Combine(destination, id + ".dat");
+                if (!File.Exists(target) || !File.ReadAllBytes(target).AsSpan().SequenceEqual(data))
+                    File.WriteAllBytes(target, data);
+            }
+        }
+        Console.WriteLine($"Extracted {seen.Count} worlds to {destination}.");
+        return 0;
+    }
+
     public static int Export(string directory, string output)
     {
         var rows = new List<Row>();
