@@ -19,6 +19,18 @@ internal static class LithTechClientFxExporter
     private sealed record SourceElement(string type, string name, float duration, Property[] properties);
     private static readonly int[] Sizes = [128, 4, 4, 128, 12, 16, 8, 128];
 
+    public static int Inspect(string directory, string query, string output)
+    {
+        string[] names = query.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        byte[] fxf = new Resolver(directory).Read(["ClientFX/CLIENTFX.FXF"])["ClientFX/CLIENTFX.FXF"];
+        var effects = ReadEffects(fxf, names);
+        string path = Path.GetFullPath(output);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, JsonSerializer.Serialize(new { effects, missing = names.Where(n => !effects.ContainsKey(n)) },
+            new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
+
     public static int Export(string directory, string query, string output, string assetRoot, string textureOutput, bool allowMissing = false)
     {
         if (!assetRoot.StartsWith("Assets/", StringComparison.Ordinal) || assetRoot.Replace('\\', '/').Split('/').Contains(".."))
@@ -43,10 +55,23 @@ internal static class LithTechClientFxExporter
         }
         if (missing.Count > 0 && !allowMissing)
             throw new InvalidDataException("Missing or unsupported client effects: " + string.Join(", ", missing));
+        var unsupported = missing.Select(name => new
+        {
+            name,
+            found = sources.ContainsKey(name),
+            elements = sources.TryGetValue(name, out var elements)
+                ? elements.Select(e => new
+                {
+                    e.type, e.name, e.duration,
+                    facing = e.properties.FirstOrDefault(p => p.name == "Facing") is { } facing ? Value(facing) : "",
+                    properties = e.properties
+                }).ToArray()
+                : []
+        }).ToArray();
         foreach (string name in missing) sources.Remove(name);
         names = names.Where(sources.ContainsKey).ToArray();
         var references = sources.Values.SelectMany(e => e).SelectMany(e => e.properties)
-            .Where(p => p.type == 7 && (p.name == "Model" || p.name == "Sprite" || p.name == "SpriteSkin0"))
+            .Where(p => p.type == 7 && (p.name == "Model" || p.name == "Sprite" || p.name == "SpriteSkin0" || p.name == "Skin0"))
             .Select(p => Reference(Value(p))).Where(p => p != null).Cast<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var assets = resolver.Read(references);
         var sprites = new Dictionary<string, (float fps, string[] frames)>(StringComparer.OrdinalIgnoreCase);
@@ -67,7 +92,9 @@ internal static class LithTechClientFxExporter
             if (r.BaseStream.Position != r.BaseStream.Length) throw new InvalidDataException("Unsupported sprite trailer: " + reference);
             sprites.Add(reference, (fps, frames));
         }
-        var framePaths = sprites.Values.SelectMany(s => s.frames).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var framePaths = sprites.Values.SelectMany(s => s.frames)
+            .Concat(references.Where(p => p.EndsWith(".DTX", StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var textures = resolver.Read(framePaths);
         var frameAssets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var frameSizes = new Dictionary<string, (int width, int height)>(StringComparer.OrdinalIgnoreCase);
@@ -102,8 +129,11 @@ internal static class LithTechClientFxExporter
                 if (type == "LTBModel" && Text("RenderStyle0").Contains("ADDITIVE", StringComparison.OrdinalIgnoreCase)) blend = "additive";
                 string? sprite = Reference(Text(type == "Sprite" ? "Sprite" : "SpriteSkin0"));
                 string? model = Reference(Text("Model"));
-                if (sprite == null || !sprites.TryGetValue(sprite, out var animation))
-                    throw new InvalidDataException("Missing sprite animation: " + name);
+                (float fps, string[] frames) animation;
+                if (sprite != null && sprites.TryGetValue(sprite, out var animated)) animation = animated;
+                else if (type == "LTBModel" && Reference(Text("Skin0")) is { } skin && frameAssets.ContainsKey(skin))
+                    animation = (1, [skin]);
+                else throw new InvalidDataException("Missing sprite or model skin: " + name);
                 Mesh[] meshes = [];
                 if (type == "LTBModel")
                 {
@@ -142,7 +172,7 @@ internal static class LithTechClientFxExporter
         var resources = assets.Concat(textures).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
             .Select(p => new { path = p.Key, sha256 = Hash(p.Value) }).ToArray();
         Write(Path.GetFullPath(output), JsonSerializer.SerializeToUtf8Bytes(new {
-            source = "ClientFX/CLIENTFX.FXF", sourceSha256 = Hash(fxf), resources, effects, missingEffects = missing
+            source = "ClientFX/CLIENTFX.FXF", sourceSha256 = Hash(fxf), resources, effects, missingEffects = missing, unsupported
         }, new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
@@ -152,7 +182,8 @@ internal static class LithTechClientFxExporter
     {
         int pipe = value.IndexOf('|');
         if (pipe < 0 || value.EndsWith("...", StringComparison.Ordinal)) return null;
-        return value[(pipe + 1)..].Replace('\\', '/').Trim('/');
+        string path = value[(pipe + 1)..].Replace('\\', '/').Trim('/');
+        return string.IsNullOrWhiteSpace(path) || path == "..." ? null : path;
     }
     private static float[] Floats(byte[] bytes) => Enumerable.Range(0, bytes.Length / 4)
         .Select(i => BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(i * 4))).ToArray();

@@ -88,9 +88,13 @@ Use `--extract-rez-resource --archive "<archive.rez>" --resource "<full path>" -
 dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --texture-archives "<REZ directory>" --query "Around_Water;Zforce_Heli" --output "<data directory>\client-fx.json" --asset-root "Assets/_Project/Art/Maps/Ship/Effects" --texture-output "<texture directory>"
 ```
 
-The exporter reads FXF models, sprites, curves and resource references and decodes sprite frames. ParentAlign LTBModel and Sprite elements are supported. JSON includes the Normal direction and original sprite pixel dimensions for scene conversion. World bundles list DAT effect references in `world.json`.
+The exporter reads FXF models, sprites, curves and resource references and decodes sprite frames. ParentAlign LTBModel and Sprite elements are supported, including static Skin0 textures for LTBModel. JSON includes the Normal direction and original sprite pixel dimensions for scene conversion. World bundles list DAT effect references in `world.json`.
 
-Missing or unsupported effects fail by default. Use `--allow-missing` to export the remaining effects and record missing names in `missingEffects`.
+Missing or unsupported effects fail by default. Use `--allow-missing` to export the remaining effects. Names are recorded in `missingEffects` and source elements and properties in `unsupported`. To inspect definitions separately
+
+```powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --inspect-client-fx --texture-archives "<REZ directory>" --query "Effect1;Effect2" --output "<report.json>"
+```
 
 Export the full DAT to retain world model origins, UVs and lighting data for scene reconstruction.
 
