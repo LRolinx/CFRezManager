@@ -82,6 +82,14 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle -
 
 Use `--search-rez-resource --texture-archives "<REZ directory>" --query "name1;name2" --output "<report.json>"` to search archives. The UCFS reconstruction script is documented in `Tools/ShipMap/README.md` in that project.
 
+Use `--extract-rez-resource --archive "<archive.rez>" --resource "<full path>" --output "<file>"` to extract stored bytes. Export client effects separately with
+
+```powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --texture-archives "<REZ directory>" --query "Around_Water;Zforce_Heli" --output "<data directory>\client-fx.json" --asset-root "Assets/_Project/Art/Maps/Ship/Effects" --texture-output "<texture directory>"
+```
+
+The exporter reads FXF models, sprites, curves and resource references and decodes sprite frames. ParentAlign LTBModel and Sprite elements are supported.
+
 Export the full DAT to retain world model origins, UVs and lighting data for scene reconstruction.
 
 ```powershell

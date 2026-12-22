@@ -82,6 +82,14 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle -
 
 使用 `--search-rez-resource --texture-archives "<REZ目录>" --query "名称1;名称2" --output "<报告.json>"` 查询包内资源。Unity 的重建脚本和配置见 UCFS 项目的 `Tools/ShipMap/README.md`。
 
+用 `--extract-rez-resource --archive "<压缩包.rez>" --resource "<完整路径>" --output "<文件>"` 提取原始资源。客户端特效可单独导出
+
+```powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --texture-archives "<REZ目录>" --query "Around_Water;Zforce_Heli" --output "<数据目录>\client-fx.json" --asset-root "Assets/_Project/Art/Maps/Ship/Effects" --texture-output "<贴图目录>"
+```
+
+导出器读取 FXF 中的模型、精灵、曲线和资源路径，并解码精灵帧。当前支持 ParentAlign 的 LTBModel 和 Sprite。
+
 保留完整 DAT 数据可供 Unity 重建模型原点、UV 和光照信息。
 
 ```powershell

@@ -1,0 +1,222 @@
+using System.Buffers.Binary;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Windows.Media.Imaging;
+
+namespace CFRezManager;
+
+internal static class LithTechClientFxExporter
+{
+    private sealed record Property(string name, int type, string data);
+    private sealed record Key(float time, float[] value);
+    private sealed record Mesh(float[] vertices, float[] uv, int[] triangles);
+    private sealed record Element(string type, string name, float duration, string facing, string blend,
+        float[] rotationRate, float[] offset, Key[] scale, Key[] color, string[] frames, float fps,
+        Mesh[] meshes, Property[] properties);
+    private sealed record Effect(string name, Element[] elements);
+    private sealed record SourceElement(string type, string name, float duration, Property[] properties);
+    private static readonly int[] Sizes = [128, 4, 4, 128, 12, 16, 8, 128];
+
+    public static int Export(string directory, string query, string output, string assetRoot, string textureOutput)
+    {
+        if (!assetRoot.StartsWith("Assets/", StringComparison.Ordinal) || assetRoot.Replace('\\', '/').Split('/').Contains(".."))
+            throw new ArgumentException("Invalid Unity asset root.");
+        string[] names = query.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (names.Length == 0 || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Length ||
+            names.Any(n => n.Any(c => !char.IsLetterOrDigit(c) && c != '_' && c != '-')))
+            throw new ArgumentException("Invalid effect names.");
+        string outputPath = Path.GetFullPath(output);
+        string textureDir = Path.GetFullPath(textureOutput);
+        var resolver = new Resolver(directory);
+        byte[] fxf = resolver.Read(["ClientFX/CLIENTFX.FXF"])["ClientFX/CLIENTFX.FXF"];
+        var sources = ReadEffects(fxf, names);
+        var references = sources.Values.SelectMany(e => e).SelectMany(e => e.properties)
+            .Where(p => p.type == 7 && (p.name == "Model" || p.name == "Sprite" || p.name == "SpriteSkin0"))
+            .Select(p => Reference(Value(p))).Where(p => p != null).Cast<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var assets = resolver.Read(references);
+        var sprites = new Dictionary<string, (float fps, string[] frames)>(StringComparer.OrdinalIgnoreCase);
+        foreach (string reference in references.Where(p => p.EndsWith(".SPR", StringComparison.OrdinalIgnoreCase)))
+        {
+            byte[] data = Prepare(assets[reference]);
+            using var r = new BinaryReader(new MemoryStream(data), Encoding.ASCII);
+            int count = checked((int)r.ReadUInt32());
+            float fps = r.ReadUInt32();
+            if (count <= 0 || count > 4096 || fps <= 0) throw new InvalidDataException("Invalid sprite: " + reference);
+            r.ReadUInt32(); r.ReadUInt32(); r.ReadUInt32();
+            var frames = new string[count];
+            for (int i = 0; i < count; i++)
+            {
+                int size = r.ReadUInt16();
+                frames[i] = Encoding.ASCII.GetString(r.ReadBytes(size)).Replace('\\', '/').Trim('/');
+            }
+            if (r.BaseStream.Position != r.BaseStream.Length) throw new InvalidDataException("Unsupported sprite trailer: " + reference);
+            sprites.Add(reference, (fps, frames));
+        }
+        var framePaths = sprites.Values.SelectMany(s => s.frames).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var textures = resolver.Read(framePaths);
+        var frameAssets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        Directory.CreateDirectory(textureDir);
+        foreach (string path in framePaths)
+        {
+            var image = DtxThumbnailDecoder.TryDecodeOriginal(textures[path]) as BitmapSource
+                ?? throw new InvalidDataException("Cannot decode " + path);
+            string filename = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant())))[..12] + ".png";
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(image));
+            using var buffer = new MemoryStream();
+            encoder.Save(buffer);
+            Write(Path.Combine(textureDir, filename), buffer.ToArray());
+            frameAssets[path] = assetRoot.TrimEnd('/') + "/Textures/" + filename;
+        }
+        var effects = new List<Effect>();
+        foreach (string name in names)
+        {
+            var elements = new List<Element>();
+            foreach (var source in sources[name])
+            {
+                string type = source.type.Split(';')[0];
+                if (type != "Sprite" && type != "LTBModel") throw new InvalidDataException("Unsupported client effect: " + source.type);
+                var props = source.properties;
+                Property? P(string key) => props.FirstOrDefault(p => p.name == key);
+                float[] Vector(string key, float[] fallback) => P(key) is { } p && p.type == 4
+                    ? Floats(Convert.FromBase64String(p.data)) : fallback;
+                string Text(string key) => P(key) is { } p ? Value(p) : "";
+                string facing = Text("Facing").Split(',')[0], blend = Text("BlendMode").Split(',')[0];
+                if (type == "LTBModel" && Text("RenderStyle0").Contains("ADDITIVE", StringComparison.OrdinalIgnoreCase)) blend = "additive";
+                string? sprite = Reference(Text(type == "Sprite" ? "Sprite" : "SpriteSkin0"));
+                string? model = Reference(Text("Model"));
+                if (sprite == null || !sprites.TryGetValue(sprite, out var animation))
+                    throw new InvalidDataException("Missing sprite animation: " + name);
+                Mesh[] meshes = [];
+                if (type == "LTBModel")
+                {
+                    if (model == null) throw new InvalidDataException("Missing model: " + name);
+                    byte[] data = Prepare(assets[model]);
+                    if (!LithTechNativeLtbDecoder.TryDecode(data, model, "REZ", data.Length, data.Length, out var doc, out var error) || doc == null)
+                        throw new InvalidDataException("Model decode failed: " + model + " " + error);
+                    meshes = doc.Meshes.Select(m => new Mesh(
+                        m.Vertices.SelectMany(v => new[] { (float)v.X, (float)v.Y, (float)v.Z }).ToArray(),
+                        m.TextureCoordinates?.SelectMany(v => new[] { (float)v.X, (float)v.Y }).ToArray() ?? [],
+                        m.TriangleIndices.ToArray())).ToArray();
+                }
+                Key[] Keys(string key) => props.Where(p => p.name == key).Select(p =>
+                {
+                    byte[] raw = Convert.FromBase64String(p.data);
+                    float time = BinaryPrimitives.ReadSingleLittleEndian(raw);
+                    if (key == "Ck")
+                    {
+                        uint c = BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(4));
+                        return new Key(time, [(c & 255) / 255f, ((c >> 8) & 255) / 255f, ((c >> 16) & 255) / 255f, 1f]);
+                    }
+                    return new Key(time, Floats(raw.AsSpan(4).ToArray()));
+                }).ToArray();
+                elements.Add(new Element(type, source.type, source.duration, facing, blend, Vector("RotateAdd", [0, 0, 0]),
+                    Vector("Offset", [0, 0, 0]), Keys("Sk"), Keys("Ck"), animation.frames.Select(f => frameAssets[f]).ToArray(),
+                    animation.fps, meshes, props));
+            }
+            effects.Add(new Effect(name, elements.ToArray()));
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
+        static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var resources = assets.Concat(textures).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(p => new { path = p.Key, sha256 = Hash(p.Value) }).ToArray();
+        Write(Path.GetFullPath(output), JsonSerializer.SerializeToUtf8Bytes(new {
+            source = "ClientFX/CLIENTFX.FXF", sourceSha256 = Hash(fxf), resources, effects
+        }, new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
+
+    private static string Value(Property p) => Encoding.ASCII.GetString(Convert.FromBase64String(p.data)).Split('\0')[0];
+    private static string? Reference(string value)
+    {
+        int pipe = value.IndexOf('|');
+        if (pipe < 0 || value.EndsWith("...", StringComparison.Ordinal)) return null;
+        return value[(pipe + 1)..].Replace('\\', '/').Trim('/');
+    }
+    private static float[] Floats(byte[] bytes) => Enumerable.Range(0, bytes.Length / 4)
+        .Select(i => BinaryPrimitives.ReadSingleLittleEndian(bytes.AsSpan(i * 4))).ToArray();
+    private static byte[] Prepare(byte[] bytes) => LzmaAloneDecoder.TryPrepareData(bytes, 512L * 1024 * 1024)
+        ?? throw new InvalidDataException("Resource decompression failed.");
+    private static void Write(string path, byte[] bytes)
+    {
+        if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) File.WriteAllBytes(path, bytes);
+    }
+
+    private static Dictionary<string, SourceElement[]> ReadEffects(byte[] data, string[] names)
+    {
+        var wanted = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, SourceElement[]>(StringComparer.OrdinalIgnoreCase);
+        using var r = new BinaryReader(new MemoryStream(data), Encoding.ASCII);
+        string Fixed(int n) => Encoding.ASCII.GetString(r.ReadBytes(n)).Split('\0')[0];
+        int groups = checked((int)r.ReadUInt32());
+        if (groups > 1000000) throw new InvalidDataException("Invalid FX group count.");
+        for (int g = 0; g < groups; g++)
+        {
+            int count = checked((int)r.ReadUInt32());
+            string name = Fixed(128);
+            bool keep = wanted.Contains(name);
+            float duration = r.ReadUInt32() / 1000f;
+            if (count > 10000) throw new InvalidDataException("Invalid FX element count.");
+            var elements = new List<SourceElement>();
+            for (int e = 0; e < count; e++)
+            {
+                string type = keep ? Fixed(128) : "";
+                if (!keep) r.BaseStream.Position += 128;
+                r.ReadUInt32(); r.BaseStream.Position += 64;
+                int properties = checked((int)r.ReadUInt32());
+                if (properties > 10000) throw new InvalidDataException("Invalid FX property count.");
+                var list = new List<Property>();
+                for (int p = 0; p < properties; p++)
+                {
+                    int length = r.ReadByte();
+                    string key = keep ? Fixed(length) : "";
+                    if (!keep) r.BaseStream.Position += length;
+                    int t = checked((int)r.ReadUInt32());
+                    if (t >= Sizes.Length) throw new InvalidDataException("Unknown FX property type: " + t);
+                    if (keep) list.Add(new Property(key, t, Convert.ToBase64String(r.ReadBytes(Sizes[t]))));
+                    else r.BaseStream.Position += Sizes[t];
+                }
+                if (keep) elements.Add(new SourceElement(type, name, duration, list.ToArray()));
+            }
+            if (keep) result.Add(name, elements.ToArray());
+        }
+        if (r.BaseStream.Position != r.BaseStream.Length || names.Any(n => !result.ContainsKey(n)))
+            throw new InvalidDataException("Missing effect or invalid FXF extent.");
+        return result;
+    }
+
+    private sealed class Resolver(string directory)
+    {
+        public Dictionary<string, byte[]> Read(IEnumerable<string> paths)
+        {
+            var wanted = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+            var found = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            if (wanted.Count == 0) return found;
+            static IEnumerable<RezFileNode> Files(RezDirectoryNode dir) => dir.Children.SelectMany(n => n switch
+            {
+                RezFileNode f => new[] { f }, RezDirectoryNode d => Files(d), _ => Enumerable.Empty<RezFileNode>()
+            });
+            var reader = new RezArchiveReader();
+            foreach (string path in Directory.EnumerateFiles(directory).Where(p => p.EndsWith(".rez", StringComparison.OrdinalIgnoreCase)))
+            {
+                var archive = reader.Read(path);
+                foreach (var file in Files(archive.Root))
+                {
+                    string key = file.FullPath.Replace('\\', '/').Trim('/');
+                    if (!wanted.Contains(key)) continue;
+                    using var stream = RezArchiveReader.OpenFileRead(archive, file);
+                    using var buffer = new MemoryStream();
+                    stream.CopyTo(buffer);
+                    byte[] bytes = buffer.ToArray();
+                    if (found.TryGetValue(key, out var old) && !old.AsSpan().SequenceEqual(bytes))
+                        throw new InvalidDataException("Conflicting FX resource: " + key);
+                    found[key] = bytes;
+                }
+            }
+            foreach (string path in wanted) if (!found.ContainsKey(path)) throw new FileNotFoundException("Missing FX resource: " + path);
+            return found;
+        }
+    }
+}

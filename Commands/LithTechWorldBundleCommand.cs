@@ -1,7 +1,9 @@
 using System.IO;
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Windows.Media.Imaging;
 
 namespace CFRezManager;
@@ -9,11 +11,27 @@ namespace CFRezManager;
 // Exports a self-contained Unity input bundle from exact REZ resource paths.
 internal static class LithTechWorldBundleCommand
 {
-    private sealed record Entry(string name, string source, string texture, string template, string sha256, string archive);
+    private sealed record Entry(string name, string source, string texture, string template, string sha256, string archive, int alphaRef);
+
+    private static int ReadAlphaRef(byte[] bytes)
+    {
+        byte[] data = LzmaAloneDecoder.TryPrepareData(bytes) ?? throw new InvalidDataException("Invalid DTX compression.");
+        if (data.Length < 36) throw new InvalidDataException("Invalid DTX header.");
+        int first = BinaryPrimitives.ReadInt32LittleEndian(data);
+        int version = first == 0 ? BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(4)) : first;
+        if (version != -3 && version != -5) return -1;
+        int offset = first == 0 ? 36 : 32;
+        if (data.Length < offset + 128) throw new InvalidDataException("Invalid DTX command string.");
+        string command = Encoding.ASCII.GetString(data, offset, 128).Split('\0')[0];
+        var match = Regex.Match(command, @"(?:^|\s)AlphaRef\s+(\d+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return match.Success && int.TryParse(match.Groups[1].Value, out int value) ? Math.Clamp(value, 0, 255) : -1;
+    }
 
     public static bool IsInvocation(string[] args) =>
         args.Contains("--export-world-bundle", StringComparer.OrdinalIgnoreCase) ||
-        args.Contains("--search-rez-resource", StringComparer.OrdinalIgnoreCase);
+        args.Contains("--search-rez-resource", StringComparer.OrdinalIgnoreCase) ||
+        args.Contains("--extract-rez-resource", StringComparer.OrdinalIgnoreCase) ||
+        args.Contains("--export-client-fx", StringComparer.OrdinalIgnoreCase);
 
     public static int Run(string[] args)
     {
@@ -25,6 +43,28 @@ internal static class LithTechWorldBundleCommand
                 if (i < 0 || i + 1 >= args.Length || args[i + 1].StartsWith("--"))
                     throw new ArgumentException("Missing " + key);
                 return args[i + 1];
+            }
+            if (args.Contains("--export-client-fx", StringComparer.OrdinalIgnoreCase))
+                return LithTechClientFxExporter.Export(Option("--texture-archives"), Option("--query"),
+                    Option("--output"), Option("--asset-root"), Option("--texture-output"));
+            if (args.Contains("--extract-rez-resource", StringComparer.OrdinalIgnoreCase))
+            {
+                var extractArchive = new RezArchiveReader().Read(Path.GetFullPath(Option("--archive")));
+                string extractResource = Option("--resource").Replace('\\', '/').Trim('/');
+                static IEnumerable<RezFileNode> ExtractFiles(RezDirectoryNode dir) => dir.Children.SelectMany(n => n switch
+                {
+                    RezFileNode f => new[] { f },
+                    RezDirectoryNode d => ExtractFiles(d),
+                    _ => Enumerable.Empty<RezFileNode>()
+                });
+                var extractMatches = ExtractFiles(extractArchive.Root).Where(f => f.FullPath.Equals(extractResource, StringComparison.OrdinalIgnoreCase)).ToArray();
+                if (extractMatches.Length != 1) throw new InvalidDataException($"Expected one resource '{extractResource}', found {extractMatches.Length}.");
+                string output = Path.GetFullPath(Option("--output"));
+                Directory.CreateDirectory(Path.GetDirectoryName(output)!);
+                using var source = RezArchiveReader.OpenFileRead(extractArchive, extractMatches[0]);
+                using var destination = File.Create(output);
+                source.CopyTo(destination);
+                return 0;
             }
             if (args.Contains("--search-rez-resource", StringComparer.OrdinalIgnoreCase))
             {
@@ -138,7 +178,7 @@ internal static class LithTechWorldBundleCommand
                 using var output = new MemoryStream();
                 encoder.Save(output);
                 WriteIfChanged(Path.Combine(textureOutput, item.name + ".png"), output.ToArray());
-                entries.Add(new Entry(item.name, item.path, assetRoot + "/" + item.name + ".png", "", item.hash, item.archive));
+                entries.Add(new Entry(item.name, item.path, assetRoot + "/" + item.name + ".png", "", item.hash, item.archive, ReadAlphaRef(item.bytes)));
             }
             var options = new JsonSerializerOptions { WriteIndented = true };
             WriteIfChanged(Path.Combine(bundle, "materials.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { entries }, options)));
