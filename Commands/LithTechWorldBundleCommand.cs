@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace CFRezManager;
@@ -11,7 +12,8 @@ namespace CFRezManager;
 // Exports a self-contained Unity input bundle from exact REZ resource paths.
 internal static class LithTechWorldBundleCommand
 {
-    private sealed record Entry(string name, string source, string texture, string template, string sha256, string archive, int alphaRef);
+    private sealed record Entry(string name, string source, string texture, string template, string sha256, string archive,
+        int alphaRef, string[]? frames = null, int frameRate = 0);
 
     private static int ReadAlphaRef(byte[] bytes)
     {
@@ -128,7 +130,7 @@ internal static class LithTechWorldBundleCommand
             }
             byte[] data = LzmaAloneDecoder.TryPrepareData(raw, 512L * 1024 * 1024)
                 ?? throw new InvalidDataException("World decompression failed.");
-            var paths = ReadTexturePaths(data);
+            var paths = ReadTexturePaths(data, out var surfaceEffects);
             var wanted = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
             var matches = new Dictionary<string, List<(RezArchive archive, RezFileNode file)>>(StringComparer.OrdinalIgnoreCase);
             var archives = new[] { archivePath }.Concat(Directory.EnumerateFiles(archiveDirectory, "*", SearchOption.TopDirectoryOnly)
@@ -146,11 +148,17 @@ internal static class LithTechWorldBundleCommand
                 }
             }
             var resolved = new List<(string path, string name, byte[] bytes, string hash, string archive)>();
+            var missingTextures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool allowMissingTextures = args.Contains("--allow-missing-textures", StringComparer.OrdinalIgnoreCase);
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in paths.OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
             {
                 if (!matches.TryGetValue(path, out var candidates))
-                    throw new FileNotFoundException("Missing exact texture resource: " + path);
+                {
+                    if (!allowMissingTextures) throw new FileNotFoundException("Missing exact texture resource: " + path);
+                    missingTextures.Add(path);
+                    candidates = new();
+                }
                 byte[]? selected = null;
                 string? hash = null, selectedArchive = null;
                 foreach (var candidate in candidates)
@@ -171,11 +179,62 @@ internal static class LithTechWorldBundleCommand
                     name += "_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)))[..8].ToLowerInvariant();
                     if (!usedNames.Add(name)) throw new InvalidDataException("Texture name collision: " + path);
                 }
-                resolved.Add((path, name, selected!, hash!, selectedArchive!));
+                resolved.Add((path, name, selected ?? Array.Empty<byte>(), hash ?? "", selectedArchive ?? ""));
             }
-            // Decode every texture before writing the bundle.
-            var images = resolved.Select(item => DtxThumbnailDecoder.TryDecodeOriginal(item.bytes) as BitmapSource
-                ?? throw new InvalidDataException("DTX decode failed.")).ToArray();
+            var sprites = new Dictionary<string, LithTechSpriteDocument>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in resolved.Where(i => i.bytes.Length > 0 && i.path.EndsWith(".spr", StringComparison.OrdinalIgnoreCase)))
+            {
+                if (!LithTechSpriteDecoder.TryDecode(item.bytes, item.path, out var sprite, out var error) || sprite == null)
+                    throw new InvalidDataException(error ?? ("Invalid sprite: " + item.path));
+                sprites.Add(item.path, sprite);
+            }
+            var frameBytes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            var framePaths = sprites.Values.SelectMany(s => s.FramePaths).Select(p => p.Replace('\\', '/').Trim('/'))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (framePaths.Count > 0)
+            {
+                foreach (string archiveFile in archives)
+                {
+                    var current = archiveFile.Equals(archivePath, StringComparison.OrdinalIgnoreCase) ? archive : reader.Read(archiveFile);
+                    foreach (var file in Files(current.Root))
+                    {
+                        string path = file.FullPath.Replace('\\', '/').Trim('/');
+                        if (!framePaths.Contains(path)) continue;
+                        using var stream = RezArchiveReader.OpenFileRead(current, file);
+                        using var buffer = new MemoryStream();
+                        stream.CopyTo(buffer);
+                        byte[] bytes = buffer.ToArray();
+                        if (frameBytes.TryGetValue(path, out var previous) && !previous.AsSpan().SequenceEqual(bytes))
+                            throw new InvalidDataException("Conflicting sprite frame: " + path);
+                        frameBytes[path] = bytes;
+                    }
+                }
+                foreach (string path in framePaths)
+                    if (!frameBytes.ContainsKey(path))
+                    {
+                        if (!allowMissingTextures) throw new FileNotFoundException("Missing sprite frame: " + path);
+                        missingTextures.Add(path);
+                        frameBytes[path] = Array.Empty<byte>();
+                    }
+            }
+            // A visible diagnostic texture keeps incomplete scenes identifiable.
+            byte[] checker = new byte[16 * 16 * 4];
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++)
+                {
+                    int i = (y * 16 + x) * 4;
+                    bool magenta = ((x / 4 + y / 4) & 1) == 0;
+                    checker[i] = checker[i + 2] = magenta ? (byte)255 : (byte)32;
+                    checker[i + 1] = 0; checker[i + 3] = 255;
+                }
+            BitmapSource placeholder = BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgra32, null, checker, 64);
+            BitmapSource Decode(byte[] bytes, string path) => bytes.Length == 0 ? placeholder :
+                DtxThumbnailDecoder.TryDecodeOriginal(bytes) as BitmapSource
+                ?? throw new InvalidDataException("DTX decode failed: " + path);
+            // Decode every frame before writing the bundle.
+            var images = resolved.Select(item => sprites.TryGetValue(item.path, out var sprite)
+                ? sprite.FramePaths.Select(p => Decode(frameBytes[p.Replace('\\', '/').Trim('/')], p)).ToArray()
+                : new[] { Decode(item.bytes, item.path) }).ToArray();
             Directory.CreateDirectory(bundle);
             Directory.CreateDirectory(textureOutput);
             WriteIfChanged(Path.Combine(bundle, outputWorldFile), data);
@@ -183,19 +242,30 @@ internal static class LithTechWorldBundleCommand
             for (int i = 0; i < resolved.Count; i++)
             {
                 var item = resolved[i];
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(images[i]));
-                using var output = new MemoryStream();
-                encoder.Save(output);
-                WriteIfChanged(Path.Combine(textureOutput, item.name + ".png"), output.ToArray());
-                entries.Add(new Entry(item.name, item.path, assetRoot + "/" + item.name + ".png", "", item.hash, item.archive, ReadAlphaRef(item.bytes)));
+                var frameNames = new List<string>();
+                for (int frame = 0; frame < images[i].Length; frame++)
+                {
+                    string fileName = item.name + (frame == 0 ? "" : "__" + frame.ToString("D4")) + ".png";
+                    var encoder = new PngBitmapEncoder();
+                    encoder.Frames.Add(BitmapFrame.Create(images[i][frame]));
+                    using var output = new MemoryStream();
+                    encoder.Save(output);
+                    WriteIfChanged(Path.Combine(textureOutput, fileName), output.ToArray());
+                    frameNames.Add(assetRoot + "/" + fileName);
+                }
+                bool animated = sprites.TryGetValue(item.path, out var sprite);
+                byte[] alphaSource = animated ? frameBytes[sprite!.FramePaths[0].Replace('\\', '/').Trim('/')] : item.bytes;
+                entries.Add(new Entry(item.name, item.path, frameNames[0], "", item.hash, item.archive,
+                    alphaSource.Length > 0 ? ReadAlphaRef(alphaSource) : -1,
+                    animated ? frameNames.ToArray() : null, animated ? sprite!.FrameRate : 0));
             }
             var options = new JsonSerializerOptions { WriteIndented = true };
             WriteIfChanged(Path.Combine(bundle, "materials.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { entries }, options)));
             WriteIfChanged(Path.Combine(bundle, "world.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new {
                 version = 85, resource, archive = Path.GetFileName(archivePath),
                 worldSha256 = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant(), textures = entries.Count,
-                effectNames = ReadEffectNames(data)
+                effectNames = ReadEffectNames(data), missingTextures = missingTextures.OrderBy(p => p).ToArray(),
+                surfaceEffects
             }, options)));
             Console.WriteLine($"Exported {resource}: {entries.Count} textures -> {bundle}");
             return 0;
@@ -253,7 +323,7 @@ internal static class LithTechWorldBundleCommand
         return names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    static HashSet<string> ReadTexturePaths(byte[] data)
+    static HashSet<string> ReadTexturePaths(byte[] data, out string[] surfaceEffects)
     {
         using var r = new BinaryReader(new MemoryStream(data), Encoding.ASCII);
         void Skip(long n)
@@ -285,6 +355,7 @@ internal static class LithTechWorldBundleCommand
             }
         }
         var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var effects = new HashSet<string>(StringComparer.Ordinal);
         void Node()
         {
             Skip(24);
@@ -293,7 +364,8 @@ internal static class LithTechWorldBundleCommand
             {
                 string a = Str(), b = Str();
                 int shader = r.ReadByte();
-                Count(); Str(); Skip(8); Skip(Count());
+                Count(); string effect = Str(); Skip(8); Skip(Count());
+                if (effect.Length > 0 || b.Length > 0) effects.Add(shader + ":" + effect + ":" + b);
                 if (shader is 1 or 4 or 8 or 9)
                 {
                     if (a.Length > 0) paths.Add(a.Replace('\\', '/').Trim('/'));
@@ -324,6 +396,7 @@ internal static class LithTechWorldBundleCommand
             for (int j = 0; j < children; j++) Node();
             if (Count() != 0) throw new InvalidDataException("Nested world models are unsupported.");
         }
+        surfaceEffects = effects.OrderBy(s => s, StringComparer.Ordinal).ToArray();
         return paths;
     }
 }

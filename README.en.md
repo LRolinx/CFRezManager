@@ -74,6 +74,9 @@ World sections are compacted to their referenced vertices. OBJ does not include 
 
 ## Original world and texture export
 
+World sprite references export all DTX frames and the frame rate. Use
+`--allow-missing-textures` to emit a magenta checkerboard for missing resources and record their paths in `world.json`. Missing textures stop the export by default.
+
 To extract all catalogued v85 worlds for offline inspection, use
 `--extract-world-catalog --texture-archives "<REZ directory>" --output "D:\\.Temp\\cf-world-catalog-data"`.
 Files are named by map ID.
