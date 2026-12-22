@@ -13,7 +13,7 @@ internal static class LithTechClientFxExporter
     private sealed record Key(float time, float[] value);
     private sealed record Mesh(float[] vertices, float[] uv, int[] triangles);
     private sealed record Element(string type, string name, float duration, string facing, string blend,
-        float[] rotationRate, float[] offset, Key[] scale, Key[] color, string[] frames, float fps,
+        float[] rotationRate, float[] offset, float[] normal, int[] spriteSize, Key[] scale, Key[] color, string[] frames, float fps,
         Mesh[] meshes, Property[] properties);
     private sealed record Effect(string name, Element[] elements);
     private sealed record SourceElement(string type, string name, float duration, Property[] properties);
@@ -57,11 +57,13 @@ internal static class LithTechClientFxExporter
         var framePaths = sprites.Values.SelectMany(s => s.frames).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var textures = resolver.Read(framePaths);
         var frameAssets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var frameSizes = new Dictionary<string, (int width, int height)>(StringComparer.OrdinalIgnoreCase);
         Directory.CreateDirectory(textureDir);
         foreach (string path in framePaths)
         {
             var image = DtxThumbnailDecoder.TryDecodeOriginal(textures[path]) as BitmapSource
                 ?? throw new InvalidDataException("Cannot decode " + path);
+            frameSizes[path] = (image.PixelWidth, image.PixelHeight);
             string filename = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant())))[..12] + ".png";
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(image));
@@ -112,8 +114,12 @@ internal static class LithTechClientFxExporter
                     }
                     return new Key(time, Floats(raw.AsSpan(4).ToArray()));
                 }).ToArray();
+                var size = frameSizes[animation.frames[0]];
+                if (type == "Sprite" && animation.frames.Any(f => frameSizes[f] != size))
+                    throw new InvalidDataException("Sprite frames have different sizes: " + name);
                 elements.Add(new Element(type, source.type, source.duration, facing, blend, Vector("RotateAdd", [0, 0, 0]),
-                    Vector("Offset", [0, 0, 0]), Keys("Sk"), Keys("Ck"), animation.frames.Select(f => frameAssets[f]).ToArray(),
+                    Vector("Offset", [0, 0, 0]), Vector("Normal", [0, 0, 1]),
+                    type == "Sprite" ? [size.width, size.height] : [], Keys("Sk"), Keys("Ck"), animation.frames.Select(f => frameAssets[f]).ToArray(),
                     animation.fps, meshes, props));
             }
             effects.Add(new Effect(name, elements.ToArray()));
