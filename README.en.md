@@ -72,6 +72,17 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-obj --source-r
 
 World sections are compacted to their referenced vertices. OBJ does not include world lighting data or dynamic object behavior.
 
+## Original world and texture export
+
+Export the full DAT to retain world model origins, UVs and lighting data for scene reconstruction.
+
+```powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-data --archive "<archive.rez>" --resource "TRANSPORTSHIP.DAT" --output "<output directory>\ShipWorld.dat"
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-texture --archive "<archive.rez>" --resource "map7/transportship/tship_035.dtx" --output "<output directory>\tship_035.png"
+```
+
+Textures are read by their full archive path. Existing output files are overwritten.
+
 ## Star History
 
 <a href="https://www.star-history.com/#LRolinx/CFRezManager&amp;Date">

@@ -248,9 +248,7 @@ internal static class LithTechWorldDatDecoder
                 bool IsFiniteVertex(int index)
                 {
                     var v = vertices[index];
-                    var uv = textureCoordinates[index];
-                    return double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z) &&
-                           double.IsFinite(uv.X) && double.IsFinite(uv.Y);
+                    return double.IsFinite(v.X) && double.IsFinite(v.Y) && double.IsFinite(v.Z);
                 }
 
                 int Remap(int index)
@@ -259,7 +257,9 @@ internal static class LithTechWorldDatDecoder
                     mapped = compactVertices.Count;
                     remap.Add(index, mapped);
                     compactVertices.Add(vertices[index]);
-                    compactUvs.Add(textureCoordinates[index]);
+                    var uv = textureCoordinates[index];
+                    // Some source sections contain NaN UVs. Preserve their geometry.
+                    compactUvs.Add(double.IsFinite(uv.X) && double.IsFinite(uv.Y) ? uv : new LithTechVector2(0, 0));
                     return mapped;
                 }
             }

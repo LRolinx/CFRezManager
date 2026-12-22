@@ -72,6 +72,17 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-obj --source-r
 
 地图导出按区块压缩顶点并保留有效三角面。DAT 的光照信息和动态对象行为不会写入 OBJ。
 
+## 原始世界与贴图导出
+
+保留完整 DAT 数据可供 Unity 重建模型原点、UV 和光照信息。
+
+```powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-data --archive "<压缩包.rez>" --resource "TRANSPORTSHIP.DAT" --output "<输出目录>\ShipWorld.dat"
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-texture --archive "<压缩包.rez>" --resource "map7/transportship/tship_035.dtx" --output "<输出目录>\tship_035.png"
+```
+
+贴图按压缩包内完整路径读取。输出文件会被覆盖。
+
 ## Star History
 
 <a href="https://www.star-history.com/#LRolinx/CFRezManager&amp;Date">
