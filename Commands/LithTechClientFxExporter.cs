@@ -150,8 +150,6 @@ internal static class LithTechClientFxExporter
                     if (type == "ModelParticleSystem" && Enumerable.Range(1, 4).Any(i => Reference(Text("Skin" + i)) != null ||
                         Reference(Text("SpriteSkin" + i)) != null)) Limit("multiple model skins");
                 }
-                if (type == "FlareSpriteFX" && (Nonzero("BlindSpriteAngle") ||
-                    Nonzero("BlindCameraAngle"))) Limit("blind-angle flare response");
                 string facing = Text("Facing").Split(',')[0], blend = Text("BlendMode").Split(',')[0];
                 if (type == "LTBModel" && Text("RenderStyle0").Contains("ADDITIVE", StringComparison.OrdinalIgnoreCase)) blend = "additive";
                 bool modelType = type is "LTBModel" or "ModelParticleSystem";
