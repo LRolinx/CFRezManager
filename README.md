@@ -104,9 +104,9 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle -
 dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --texture-archives "<REZ目录>" --query "Around_Water;Zforce_Heli" --output "<数据目录>\client-fx.json" --asset-root "Assets/_Project/Art/Maps/Ship/Effects" --texture-output "<贴图目录>"
 ```
 
-导出器读取 FXF 中的模型、精灵、曲线和资源路径，并解码精灵帧。当前支持 ParentAlign 的 LTBModel 和 Sprite，LTBModel 也支持静态 Skin0 贴图。JSON 保留 Normal 方向和精灵原始像素尺寸，供场景生成器换算。世界包的 `world.json` 同时记录 DAT 中引用的特效名称。
+导出器读取 FXF 中的模型、精灵、曲线和资源路径，并解码精灵帧。支持 LTBModel、Sprite、粒子、模型粒子、动态光源和镜头光晕的基础数据。JSON 保留方向、尺寸和原始属性，供场景生成器换算。世界包的 `world.json` 同时记录 DAT 中引用的特效名称。
 
-默认遇到缺失或不支持的特效会报错。使用 `--allow-missing` 可导出其余特效，名称保存在 `missingEffects`，元素和原始属性保存在 `unsupported`。单独检查定义可用
+默认遇到缺失或不支持的特效会报错。使用 `--allow-missing` 可导出可用元素，名称保存在 `missingEffects`，缺失路径保存在 `missingResources`。特效的 `complete` 和 `limitations` 记录未支持的选项，`unsupported` 保留源元素和属性。单独检查定义可用
 
 ```powershell
 dotnet run --project .\CFRezManager.csproj -c Release -- --inspect-client-fx --texture-archives "<REZ目录>" --query "特效名1;特效名2" --output "<报告.json>"

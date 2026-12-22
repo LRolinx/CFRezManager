@@ -11,11 +11,11 @@ internal static class LithTechClientFxExporter
 {
     private sealed record Property(string name, int type, string data);
     private sealed record Key(float time, float[] value);
-    private sealed record Mesh(float[] vertices, float[] uv, int[] triangles);
+    private sealed record Mesh(float[] vertices, float[] uv, int[] triangles, string[] frames, float fps);
     private sealed record Element(string type, string name, float duration, string facing, string blend,
         float[] rotationRate, float[] offset, float[] normal, int[] spriteSize, Key[] scale, Key[] color, string[] frames, float fps,
         Mesh[] meshes, Property[] properties);
-    private sealed record Effect(string name, Element[] elements);
+    private sealed record Effect(string name, Element[] elements, bool complete, string[] limitations);
     private sealed record SourceElement(string type, string name, float duration, Property[] properties);
     private static readonly int[] Sizes = [128, 4, 4, 128, 12, 16, 8, 128];
 
@@ -44,15 +44,15 @@ internal static class LithTechClientFxExporter
         var resolver = new Resolver(directory);
         byte[] fxf = resolver.Read(["ClientFX/CLIENTFX.FXF"])["ClientFX/CLIENTFX.FXF"];
         var sources = ReadEffects(fxf, names);
-        var missing = names.Where(n => !sources.ContainsKey(n)).ToList();
-        foreach (string name in names.Where(sources.ContainsKey))
+        static bool Supported(SourceElement e)
         {
-            bool supported = sources[name].All(e =>
-                (e.type.Split(';')[0] is "Sprite" or "LTBModel") &&
-                e.properties.FirstOrDefault(p => p.name == "Facing") is { } facing &&
-                Value(facing).Split(',')[0] == "2");
-            if (!supported) missing.Add(name);
+            string type = e.type.Split(';')[0];
+            string facing = e.properties.FirstOrDefault(p => p.name == "Facing") is { } f ? Value(f).Split(',')[0] : "";
+            return type is "ParticleSystem" or "ModelParticleSystem" or "FlareSpriteFX" or "DynaLight" ||
+                (type == "Sprite" && facing is "0" or "1" or "2") ||
+                (type == "LTBModel" && facing is "0" or "1" or "2");
         }
+        var missing = names.Where(n => !sources.ContainsKey(n) || !sources[n].All(Supported)).ToList();
         if (missing.Count > 0 && !allowMissing)
             throw new InvalidDataException("Missing or unsupported client effects: " + string.Join(", ", missing));
         var unsupported = missing.Select(name => new
@@ -68,14 +68,14 @@ internal static class LithTechClientFxExporter
                 }).ToArray()
                 : []
         }).ToArray();
-        foreach (string name in missing) sources.Remove(name);
-        names = names.Where(sources.ContainsKey).ToArray();
-        var references = sources.Values.SelectMany(e => e).SelectMany(e => e.properties)
-            .Where(p => p.type == 7 && (p.name == "Model" || p.name == "Sprite" || p.name == "SpriteSkin0" || p.name == "Skin0"))
+        names = names.Where(n => sources.TryGetValue(n, out var es) && es.Any(Supported)).ToArray();
+        var references = names.SelectMany(n => sources[n]).Where(Supported).SelectMany(e => e.properties)
+            .Where(p => p.type == 7 && (p.name == "Model" || p.name == "Sprite" || p.name == "Texture" ||
+                Enumerable.Range(0, 5).Any(i => p.name == "SpriteSkin" + i || p.name == "Skin" + i)))
             .Select(p => Reference(Value(p))).Where(p => p != null).Cast<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var assets = resolver.Read(references);
+        var assets = resolver.Read(references, allowMissing: true);
         var sprites = new Dictionary<string, (float fps, string[] frames)>(StringComparer.OrdinalIgnoreCase);
-        foreach (string reference in references.Where(p => p.EndsWith(".SPR", StringComparison.OrdinalIgnoreCase)))
+        foreach (string reference in references.Where(p => p.EndsWith(".SPR", StringComparison.OrdinalIgnoreCase) && assets.ContainsKey(p)))
         {
             byte[] data = Prepare(assets[reference]);
             using var r = new BinaryReader(new MemoryStream(data), Encoding.ASCII);
@@ -95,12 +95,13 @@ internal static class LithTechClientFxExporter
         var framePaths = sprites.Values.SelectMany(s => s.frames)
             .Concat(references.Where(p => p.EndsWith(".DTX", StringComparison.OrdinalIgnoreCase)))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var textures = resolver.Read(framePaths);
+        var textures = resolver.Read(framePaths, allowMissing: true);
         var frameAssets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var frameSizes = new Dictionary<string, (int width, int height)>(StringComparer.OrdinalIgnoreCase);
         Directory.CreateDirectory(textureDir);
         foreach (string path in framePaths)
         {
+            if (!textures.ContainsKey(path)) continue;
             var image = DtxThumbnailDecoder.TryDecodeOriginal(textures[path]) as BitmapSource
                 ?? throw new InvalidDataException("Cannot decode " + path);
             frameSizes[path] = (image.PixelWidth, image.PixelHeight);
@@ -116,35 +117,83 @@ internal static class LithTechClientFxExporter
         foreach (string name in names)
         {
             var elements = new List<Element>();
-            foreach (var source in sources[name])
+            var limitations = new List<string>();
+            bool complete = sources[name].All(Supported);
+            limitations.AddRange(sources[name].Where(e => !Supported(e)).Select(e => e.type + ": unsupported element"));
+            foreach (var source in sources[name].Where(Supported))
             {
                 string type = source.type.Split(';')[0];
-                if (type != "Sprite" && type != "LTBModel") throw new InvalidDataException("Unsupported client effect: " + source.type);
                 var props = source.properties;
                 Property? P(string key) => props.FirstOrDefault(p => p.name == key);
                 float[] Vector(string key, float[] fallback) => P(key) is { } p && p.type == 4
                     ? Floats(Convert.FromBase64String(p.data)) : fallback;
                 string Text(string key) => P(key) is { } p ? Value(p) : "";
+                int Choice(string key) => int.TryParse(Text(key).Split(',')[0], out int n) ? n : 0;
+                bool Nonzero(string key) => P(key) is { } p && p.type is 2 or 4 &&
+                    Floats(Convert.FromBase64String(p.data)).Any(v => float.IsFinite(v) && v != 0);
+                void Limit(string reason) { complete = false; limitations.Add(type + ": " + reason); }
+                if (Choice("Refraction_OnOff") != 0) Limit("refraction");
+                if (Choice("CastVisibleRay") != 0) Limit("visibility ray");
+                if (Choice("BlendMode") > 1) Limit("multiply blending");
+                if (Nonzero("MaxStartOffset")) Limit("start offset");
+                if (type is "ParticleSystem" or "ModelParticleSystem")
+                {
+                    if (Choice("CollideModels") != 0) Limit("model collisions");
+                    if (Choice("LightParticles") != 0) Limit("particle lighting");
+                    if (Nonzero("SplatPercent")) Limit("particle splats");
+                }
+                if (type is "LTBModel" or "ModelParticleSystem")
+                {
+                    if (!string.IsNullOrEmpty(Text("AniName"))) Limit("model animation");
+                    if (Nonzero("MinAngularVelocity") && P("MinAngularVelocity")?.type == 4 ||
+                        Nonzero("MaxAngularVelocity") && P("MaxAngularVelocity")?.type == 4) Limit("3D particle rotation");
+                    if (type == "ModelParticleSystem" && Enumerable.Range(1, 4).Any(i => Reference(Text("Skin" + i)) != null ||
+                        Reference(Text("SpriteSkin" + i)) != null)) Limit("multiple model skins");
+                }
+                if (type == "FlareSpriteFX" && (Nonzero("BlindSpriteAngle") ||
+                    Nonzero("BlindCameraAngle"))) Limit("blind-angle flare response");
                 string facing = Text("Facing").Split(',')[0], blend = Text("BlendMode").Split(',')[0];
                 if (type == "LTBModel" && Text("RenderStyle0").Contains("ADDITIVE", StringComparison.OrdinalIgnoreCase)) blend = "additive";
-                string? sprite = Reference(Text(type == "Sprite" ? "Sprite" : "SpriteSkin0"));
+                bool modelType = type is "LTBModel" or "ModelParticleSystem";
+                string? sprite = Reference(Text(modelType ? "SpriteSkin0" : "Sprite"));
                 string? model = Reference(Text("Model"));
-                (float fps, string[] frames) animation;
-                if (sprite != null && sprites.TryGetValue(sprite, out var animated)) animation = animated;
-                else if (type == "LTBModel" && Reference(Text("Skin0")) is { } skin && frameAssets.ContainsKey(skin))
-                    animation = (1, [skin]);
-                else throw new InvalidDataException("Missing sprite or model skin: " + name);
-                Mesh[] meshes = [];
-                if (type == "LTBModel")
+                (float fps, string[] frames)? ModelAnimation(int slot)
                 {
-                    if (model == null) throw new InvalidDataException("Missing model: " + name);
+                    string? spr = Reference(Text("SpriteSkin" + slot));
+                    if (spr != null && sprites.TryGetValue(spr, out var a) && a.frames.All(frameAssets.ContainsKey)) return a;
+                    string? skin = Reference(Text("Skin" + slot));
+                    return skin != null && frameAssets.ContainsKey(skin) ? (1, [skin]) : null;
+                }
+                (float fps, string[] frames) animation;
+                if (type == "DynaLight") animation = (1, []);
+                else if (modelType && Enumerable.Range(0, 5).Select(ModelAnimation).FirstOrDefault(a => a.HasValue) is { } modelAnimation)
+                    animation = modelAnimation;
+                else if (sprite != null && sprites.TryGetValue(sprite, out var animated) && animated.frames.All(frameAssets.ContainsKey))
+                    animation = animated;
+                else if (Reference(Text(modelType ? "Skin0" : "Texture")) is { } skin && frameAssets.ContainsKey(skin))
+                    animation = (1, [skin]);
+                else { complete = false; continue; }
+                Mesh[] meshes = [];
+                if (modelType)
+                {
+                    if (model == null || !assets.ContainsKey(model)) { complete = false; continue; }
                     byte[] data = Prepare(assets[model]);
                     if (!LithTechNativeLtbDecoder.TryDecode(data, model, "REZ", data.Length, data.Length, out var doc, out var error) || doc == null)
                         throw new InvalidDataException("Model decode failed: " + model + " " + error);
-                    meshes = doc.Meshes.Select(m => new Mesh(
-                        m.Vertices.SelectMany(v => new[] { (float)v.X, (float)v.Y, (float)v.Z }).ToArray(),
-                        m.TextureCoordinates?.SelectMany(v => new[] { (float)v.X, (float)v.Y }).ToArray() ?? [],
-                        m.TriangleIndices.ToArray())).ToArray();
+                    meshes = doc.Meshes.Select(m =>
+                    {
+                        var meshAnimation = animation;
+                        if (type == "LTBModel")
+                        {
+                            var slots = m.TextureSlotIndices?.Where(s => s >= 0 && s < 5).Distinct().ToArray() ?? [];
+                            if (slots.Length > 1) Limit("multiple texture stages");
+                            if (slots.Length > 0 && ModelAnimation(slots[0]) is { } bound) meshAnimation = bound;
+                            else if (Enumerable.Range(1, 4).Any(i => ModelAnimation(i).HasValue)) Limit("unknown model skin binding");
+                        }
+                        return new Mesh(m.Vertices.SelectMany(v => new[] { (float)v.X, (float)v.Y, (float)v.Z }).ToArray(),
+                            m.TextureCoordinates?.SelectMany(v => new[] { (float)v.X, (float)v.Y }).ToArray() ?? [],
+                            m.TriangleIndices.ToArray(), meshAnimation.frames.Select(f => frameAssets[f]).ToArray(), meshAnimation.fps);
+                    }).ToArray();
                 }
                 Key[] Keys(string key) => props.Where(p => p.name == key).Select(p =>
                 {
@@ -153,26 +202,32 @@ internal static class LithTechClientFxExporter
                     if (key == "Ck")
                     {
                         uint c = BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(4));
-                        return new Key(time, [(c & 255) / 255f, ((c >> 8) & 255) / 255f, ((c >> 16) & 255) / 255f, 1f]);
+                        return new Key(time, [(c & 255) / 255f, ((c >> 8) & 255) / 255f, ((c >> 16) & 255) / 255f,
+                            1f - ((c >> 24) & 255) / 255f]);
                     }
                     return new Key(time, Floats(raw.AsSpan(4).ToArray()));
                 }).ToArray();
-                var size = frameSizes[animation.frames[0]];
+                var size = animation.frames.Length > 0 ? frameSizes[animation.frames[0]] : (width: 0, height: 0);
                 if (type == "Sprite" && animation.frames.Any(f => frameSizes[f] != size))
                     throw new InvalidDataException("Sprite frames have different sizes: " + name);
                 elements.Add(new Element(type, source.type, source.duration, facing, blend, Vector("RotateAdd", [0, 0, 0]),
                     Vector("Offset", [0, 0, 0]), Vector("Normal", [0, 0, 1]),
-                    type == "Sprite" ? [size.width, size.height] : [], Keys("Sk"), Keys("Ck"), animation.frames.Select(f => frameAssets[f]).ToArray(),
+                    type is "Sprite" or "FlareSpriteFX" ? [size.width, size.height] : [], Keys("Sk"), Keys("Ck"), animation.frames.Select(f => frameAssets[f]).ToArray(),
                     animation.fps, meshes, props));
             }
-            effects.Add(new Effect(name, elements.ToArray()));
+            if (!complete && !missing.Contains(name, StringComparer.OrdinalIgnoreCase)) missing.Add(name);
+            if (elements.Count > 0) effects.Add(new Effect(name, elements.ToArray(), complete, limitations.Distinct().ToArray()));
         }
+        if (missing.Count > 0 && !allowMissing)
+            throw new InvalidDataException("Missing or unsupported client effects: " + string.Join(", ", missing));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
         static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         var resources = assets.Concat(textures).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
             .Select(p => new { path = p.Key, sha256 = Hash(p.Value) }).ToArray();
         Write(Path.GetFullPath(output), JsonSerializer.SerializeToUtf8Bytes(new {
-            source = "ClientFX/CLIENTFX.FXF", sourceSha256 = Hash(fxf), resources, effects, missingEffects = missing, unsupported
+            source = "ClientFX/CLIENTFX.FXF", sourceSha256 = Hash(fxf), resources, effects, missingEffects = missing, unsupported,
+            missingResources = references.Concat(framePaths).Where(p => !assets.ContainsKey(p) && !textures.ContainsKey(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p => p).ToArray()
         }, new JsonSerializerOptions { WriteIndented = true }));
         return 0;
     }
@@ -239,7 +294,7 @@ internal static class LithTechClientFxExporter
 
     private sealed class Resolver(string directory)
     {
-        public Dictionary<string, byte[]> Read(IEnumerable<string> paths)
+        public Dictionary<string, byte[]> Read(IEnumerable<string> paths, bool allowMissing = false)
         {
             var wanted = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
             var found = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -265,7 +320,8 @@ internal static class LithTechClientFxExporter
                     found[key] = bytes;
                 }
             }
-            foreach (string path in wanted) if (!found.ContainsKey(path)) throw new FileNotFoundException("Missing FX resource: " + path);
+            if (!allowMissing)
+                foreach (string path in wanted) if (!found.ContainsKey(path)) throw new FileNotFoundException("Missing FX resource: " + path);
             return found;
         }
     }
