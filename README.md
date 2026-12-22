@@ -98,6 +98,8 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle -
 
 使用 `--search-rez-resource --texture-archives "<REZ目录>" --query "名称1;名称2" --output "<报告.json>"` 查询包内资源。Unity 的重建脚本和配置见 UCFS 项目的 `Tools/ShipMap/README.md`。
 
+世界资源导出、客户端特效导出与资源搜索的 `--texture-archives` 支持用分号分隔多个目录。相同路径存在不同内容时，导出会报告冲突。地图 DAT 仍由 `--archive` 指定。
+
 用 `--extract-rez-resource --archive "<压缩包.rez>" --resource "<完整路径>" --output "<文件>"` 提取原始资源。客户端特效可单独导出
 
 ```powershell

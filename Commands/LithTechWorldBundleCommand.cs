@@ -82,7 +82,7 @@ internal static class LithTechWorldBundleCommand
             }
             if (args.Contains("--search-rez-resource", StringComparer.OrdinalIgnoreCase))
             {
-                string directory = Path.GetFullPath(Option("--texture-archives"));
+                string directory = Option("--texture-archives");
                 string[] queries = Option("--query").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
                 static IEnumerable<RezFileNode> SearchFiles(RezDirectoryNode dir) => dir.Children.SelectMany(n => n switch
                 {
@@ -92,7 +92,7 @@ internal static class LithTechWorldBundleCommand
                 });
                 var searchMatches = new List<object>();
                 var index = new RezArchiveReader();
-                foreach (string path in Directory.EnumerateFiles(directory).Where(p => p.EndsWith(".rez", StringComparison.OrdinalIgnoreCase)))
+                foreach (string path in RezArchivePaths.Enumerate(directory))
                     foreach (var file in SearchFiles(index.Read(path).Root))
                         if (queries.Any(q => file.FullPath.Contains(q, StringComparison.OrdinalIgnoreCase)))
                             searchMatches.Add(new { archive = Path.GetFileName(path), resource = file.FullPath, size = file.Size });
@@ -103,7 +103,7 @@ internal static class LithTechWorldBundleCommand
             }
             string archivePath = Path.GetFullPath(Option("--archive"));
             string resource = Option("--resource").Replace('\\', '/').Trim('/');
-            string archiveDirectory = Path.GetFullPath(Option("--texture-archives"));
+            string archiveDirectory = Option("--texture-archives");
             string bundle = Path.GetFullPath(Option("--output"));
             string textureOutput = Path.GetFullPath(Option("--texture-output"));
             string assetRoot = Option("--asset-root").Replace('\\', '/').TrimEnd('/');
@@ -140,8 +140,7 @@ internal static class LithTechWorldBundleCommand
             var variants = paths.GroupBy(WithoutUnderscores, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
             var aliases = new Dictionary<string, List<(RezArchive archive, RezFileNode file)>>(StringComparer.OrdinalIgnoreCase);
-            var archives = new[] { archivePath }.Concat(Directory.EnumerateFiles(archiveDirectory, "*", SearchOption.TopDirectoryOnly)
-                .Where(p => p.EndsWith(".rez", StringComparison.OrdinalIgnoreCase)).OrderBy(p => p, StringComparer.OrdinalIgnoreCase))
+            var archives = new[] { archivePath }.Concat(RezArchivePaths.Enumerate(archiveDirectory))
                 .Distinct(StringComparer.OrdinalIgnoreCase);
             foreach (string path in archives)
             {

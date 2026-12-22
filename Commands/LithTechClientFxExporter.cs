@@ -305,7 +305,7 @@ internal static class LithTechClientFxExporter
                 RezFileNode f => new[] { f }, RezDirectoryNode d => Files(d), _ => Enumerable.Empty<RezFileNode>()
             });
             var reader = new RezArchiveReader();
-            foreach (string path in Directory.EnumerateFiles(directory).Where(p => p.EndsWith(".rez", StringComparison.OrdinalIgnoreCase)))
+            foreach (string path in RezArchivePaths.Enumerate(directory))
             {
                 var archive = reader.Read(path);
                 foreach (var file in Files(archive.Root))

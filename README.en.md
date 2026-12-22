@@ -89,6 +89,8 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle -
 
 Use `--search-rez-resource --texture-archives "<REZ directory>" --query "name1;name2" --output "<report.json>"` to search archives. The UCFS reconstruction script is documented in `Tools/ShipMap/README.md` in that project.
 
+World bundle exports, client effect exports, and resource searches accept multiple semicolon-separated directories in `--texture-archives`. Exports report conflicting copies of the same resource. The world DAT still comes from `--archive`.
+
 Use `--extract-rez-resource --archive "<archive.rez>" --resource "<full path>" --output "<file>"` to extract stored bytes. Export client effects separately with
 
 ```powershell
