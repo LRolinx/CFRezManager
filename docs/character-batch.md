@@ -29,4 +29,6 @@ dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --character-skin-export 
 
 角色几何可用 `--character-geometry-audit <游戏目录> <清单.tsv> <结果.jsonl>` 生成指纹。清单列为 `id`、`model`、`physical`。几何指纹包含网格顺序、顶点、三角形、UV 数据及贴图槽顺序。拓扑指纹忽略顶点位置。错误逐项记录。相同指纹可提供皮肤候选，实际映射仍需核对。
 
+角色皮肤导出遇到同一逻辑路径的不同贴图版本时，会检查模型所在 `rez/RF` 和 `rez` 资源组。组内版本唯一时导出候选，并在 `physicalTexture` 中记录物理路径。此选择仅用于角色皮肤，仍需核对外观。通用贴图解析继续保留冲突状态。
+
 REA 已检查 WeGame 版 `Object_x64.dll` 的 PE 导出表。完整导出表只有 `IsDebugMode`、`ObjectDLLSetup` 和 `SetMasterDatabase`，未发现具名角色动画导出。证据保存在 `docs/evidence/wegame-object-exports.json`，文件 SHA-256 为 `48f846744d1161989e1c5a6d2690c24120002c7609ce3e3fdf1a3580f1251dec`。导出表无法说明内部动画实现。当前角色重建仍依赖资源格式解析和绑定检查。

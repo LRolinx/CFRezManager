@@ -225,6 +225,32 @@ internal static class LithTechModelTextureLoader
             TryReadTextureItem(index, c) != null).ToArray();
     }
 
+    // Character exports may offer a physical copy from the model's own package.
+    // The general resolver continues to reject conflicting logical copies.
+    internal static (BitmapSource? Image, string? Physical) ResolveCharacterPackageCopy(
+        ExplorerItem root, string path, string modelPhysical)
+    {
+        if (!GlobalTextureIndexCache.TryGetValue(root, out var index)) return (null, null);
+        string key = NormalizeTexturePath(path);
+        if (!index.FilesBySuffixCandidates.TryGetValue(key, out var copies)) return (null, null);
+        static string Package(string value, int depth) => string.Join("/", value.Replace('\\', '/')
+            .Split('/').Take(depth)).ToLowerInvariant();
+        foreach (int depth in new[] { 2, 1 })
+        {
+            if (modelPhysical.Replace('\\', '/').Split('/').Length <= depth) continue;
+            string package = Package(modelPhysical, depth);
+            var matches = copies.Where(c => c.ArchiveFile is not null &&
+                NormalizeTexturePath(c.ArchiveFile.FullPath).Equals(key, StringComparison.OrdinalIgnoreCase) &&
+                Package(c.OutputRelativePath, depth) == package).ToArray();
+            if (matches.Length == 0 || matches.Select(c => c.ArchiveFile!.Md5)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Count() != 1) continue;
+            var selected = matches.OrderBy(c => c.OutputRelativePath, StringComparer.OrdinalIgnoreCase).First();
+            if (TryReadTextureItem(index, selected) is BitmapSource bitmap)
+                return (bitmap, selected.OutputRelativePath);
+        }
+        return (null, null);
+    }
+
     private static bool HaveSameLogicalTexturePath(IReadOnlyList<ExplorerItem> candidates)
     {
         string? expectedPath = null;
