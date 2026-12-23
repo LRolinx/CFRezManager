@@ -17,7 +17,23 @@ internal static class LithTechClientFxExporter
         Mesh[] meshes, Property[] properties);
     private sealed record Effect(string name, Element[] elements, bool complete, string[] limitations);
     private sealed record SourceElement(string type, string name, float duration, Property[] properties);
+    private sealed record CatalogGroup(string name, float duration, int elementCount);
     private static readonly int[] Sizes = [128, 4, 4, 128, 12, 16, 8, 128];
+
+    public static int List(string directory, string output)
+    {
+        byte[] fxf = new Resolver(directory).Read(["ClientFX/CLIENTFX.FXF"])["ClientFX/CLIENTFX.FXF"];
+        var groups = new List<CatalogGroup>();
+        ReadEffects(fxf, [], groups);
+        var path = Path.GetFullPath(output);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        Write(path, JsonSerializer.SerializeToUtf8Bytes(new {
+            source = "ClientFX/CLIENTFX.FXF",
+            sourceSha256 = Convert.ToHexString(SHA256.HashData(fxf)).ToLowerInvariant(),
+            groups
+        }, new JsonSerializerOptions { WriteIndented = true }));
+        return 0;
+    }
 
     public static int Inspect(string directory, string query, string output)
     {
@@ -249,7 +265,7 @@ internal static class LithTechClientFxExporter
         if (!File.Exists(path) || !File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)) File.WriteAllBytes(path, bytes);
     }
 
-    private static Dictionary<string, SourceElement[]> ReadEffects(byte[] data, string[] names)
+    private static Dictionary<string, SourceElement[]> ReadEffects(byte[] data, string[] names, List<CatalogGroup>? catalog = null)
     {
         var wanted = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
         var result = new Dictionary<string, SourceElement[]>(StringComparer.OrdinalIgnoreCase);
@@ -264,6 +280,7 @@ internal static class LithTechClientFxExporter
             bool keep = wanted.Contains(name);
             float duration = r.ReadUInt32() / 1000f;
             if (count > 10000) throw new InvalidDataException("Invalid FX element count.");
+            catalog?.Add(new CatalogGroup(name, duration, count));
             var elements = new List<SourceElement>();
             for (int e = 0; e < count; e++)
             {

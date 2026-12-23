@@ -124,7 +124,10 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --te
 
 ```powershell
 dotnet run --project .\CFRezManager.csproj -c Release -- --inspect-client-fx --texture-archives "<REZ目录>" --query "特效名1;特效名2" --output "<报告.json>"
+dotnet run --project .\CFRezManager.csproj -c Release -- --list-client-fx --texture-archives "<REZ目录>" --output "<目录.json>"
 ```
+
+`--list-client-fx` 输出 FXF 的 SHA-256、特效名称、时长和元素数量，供场景缺项审计使用。
 
 保留完整 DAT 数据可供 Unity 重建模型原点、UV 和光照信息。
 

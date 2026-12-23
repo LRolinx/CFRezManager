@@ -37,6 +37,7 @@ internal static class LithTechWorldBundleCommand
         args.Contains("--verify-world-textures", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--extract-world-catalog", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--inspect-client-fx", StringComparer.OrdinalIgnoreCase) ||
+        args.Contains("--list-client-fx", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--search-rez-resource", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--extract-rez-resource", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--export-client-fx", StringComparer.OrdinalIgnoreCase);
@@ -62,6 +63,8 @@ internal static class LithTechWorldBundleCommand
                 return LithTechWorldCatalog.Extract(Option("--texture-archives"), Option("--output"));
             if (args.Contains("--inspect-client-fx", StringComparer.OrdinalIgnoreCase))
                 return LithTechClientFxExporter.Inspect(Option("--texture-archives"), Option("--query"), Option("--output"));
+            if (args.Contains("--list-client-fx", StringComparer.OrdinalIgnoreCase))
+                return LithTechClientFxExporter.List(Option("--texture-archives"), Option("--output"));
             if (args.Contains("--export-client-fx", StringComparer.OrdinalIgnoreCase))
                 return LithTechClientFxExporter.Export(Option("--texture-archives"), Option("--query"),
                     Option("--output"), Option("--asset-root"), Option("--texture-output"),
