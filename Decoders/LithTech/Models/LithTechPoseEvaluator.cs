@@ -110,14 +110,14 @@ public static class LithTechPoseEvaluator
             0, 0, 0, 1);
     }
 
-    private static Matrix4x4 ReadBind(IReadOnlyList<float> a)
+    internal static Matrix4x4 ReadBind(IReadOnlyList<float> a)
     {
         if (a.Count != 16 || a.Any(v => !float.IsFinite(v)) || a[12] != 0 || a[13] != 0 || a[14] != 0 || a[15] != 1)
             throw new InvalidDataException("Bind matrix must be finite and affine.");
         return new(a[0], a[4], a[8], 0, a[1], a[5], a[9], 0, a[2], a[6], a[10], 0, a[3], a[7], a[11], 1);
     }
 
-    private static Matrix4x4 RigidInverse(Matrix4x4 m)
+    internal static Matrix4x4 RigidInverse(Matrix4x4 m)
     {
         // Match the native loader's rigid inverse: transpose the basis and rotate the negative translation.
         var result = new Matrix4x4(m.M11, m.M21, m.M31, 0, m.M12, m.M22, m.M32, 0, m.M13, m.M23, m.M33, 0, 0, 0, 0, 1);

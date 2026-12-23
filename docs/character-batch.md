@@ -36,3 +36,7 @@ REA 已检查 WeGame 版 `Object_x64.dll` 的 PE 导出表。完整导出表只�
 旧版导出表与 WeGame 版相同。REA 证据摘要保存在 `docs/evidence/legacy-object-exports.json`，对象 SHA-256 为 `a26c4bbdcfd6c71c7aa4ad653aad6e0bb81a59af930b1a26474486e3af7a9643`。摘要保留原始证据 ID。
 
 批量清单旁可提供 `child-declarations.json`。每项包含 `physical`、`md5`、`evidence` 和可选的 `alternative`。导出会检查子模型名称、文件哈希、骨骼层级、标志和动画名称。同资源包关联还会检查 `rez/RF` 路径。跨包候选需显式设为 `alternative`，由项目保留为可选择的版本。
+
+骨骼名称不一致时，可显式设置 `byIndex`。导出会核对每个节点的索引、父索引和标志。也可通过 `retargetTargetPrefix` 和 `retargetSourcePrefix` 映射骨骼名称，核对父子关系和标志后，依据绑定姿态重定向关键帧。此模式要求刚性绑定矩阵，源动画的平移量不缩放。重定向关联需要人工核对外观。
+
+`referenceAlias` 允许使用名称不同的同包子资源，要求骨骼名称、层级、标志和绑定矩阵完全一致。文件哈希仍须匹配。映射方式会参与动画缓存键计算。

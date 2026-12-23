@@ -68,7 +68,8 @@ internal sealed class BlenderRigWriter
                 // A shared motion is valid only for the same bind skeleton and source bindings.
                 string identity = JsonSerializer.Serialize(bones) + "|" +
                     (model.NativeAnimations.Count > 0 ? source.ResourcePath : "") + "|" +
-                    string.Join("|", children.Select(c => c.Child + ":" + paths[c.Motion])) + "|" +
+                    string.Join("|", children.Select(c => c.Child + ":" + paths[c.Motion] +
+                        (c.Motion.NativeMotionTransformKey is { } key ? ":" + key : ""))) + "|" +
                     JsonSerializer.Serialize(model.NativeAnimationBindings);
                 motionKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
                     System.Text.Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();

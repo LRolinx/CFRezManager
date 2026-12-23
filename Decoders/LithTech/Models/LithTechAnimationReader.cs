@@ -8,7 +8,7 @@ namespace CFRezManager;
 // Child index zero denotes this file. External paths begin at child index one.
 public sealed record LithTechAnimationBinding(int ChildIndex, int Index, string Name, Vector3 Translation);
 
-public sealed class LithTechAnimation
+public sealed partial class LithTechAnimation
 {
     internal static bool SameBindSkeleton(LithTechModelDocument a, LithTechModelDocument b) =>
         a.NativeSkeleton is { Count: > 1 } left && b.NativeSkeleton is { } right &&
@@ -25,6 +25,18 @@ public sealed class LithTechAnimation
         if (a.Count < 2 || a.Count != b.Count || !a.Zip(b).All(pair =>
             pair.First.Index == pair.Second.Index && pair.First.ParentIndex == pair.Second.ParentIndex &&
             pair.First.Name.Equals(pair.Second.Name, StringComparison.OrdinalIgnoreCase))) return false;
+        var bindings = model.NativeAnimationBindings.Where(x => x.ChildIndex == child).ToArray();
+        return bindings.Length == 0 || bindings.Select(x => x.Name).SequenceEqual(motion.NativeAnimations.Select(x => x.Name));
+    }
+
+    // Some resources retain the same indexed hierarchy with different node names.
+    // Track channels are indexed by node, so this is valid only for identical topology and flags.
+    internal static bool MatchesIndexedChild(LithTechModelDocument model, LithTechModelDocument motion, int child)
+    {
+        if (model.NativeSkeleton is not { Count: > 1 } target || motion.NativeSkeleton is not { } source ||
+            target.Count != source.Count || !target.Zip(source).All(p =>
+                p.First.Index == p.Second.Index && p.First.ParentIndex == p.Second.ParentIndex &&
+                p.First.Flags == p.Second.Flags)) return false;
         var bindings = model.NativeAnimationBindings.Where(x => x.ChildIndex == child).ToArray();
         return bindings.Length == 0 || bindings.Select(x => x.Name).SequenceEqual(motion.NativeAnimations.Select(x => x.Name));
     }

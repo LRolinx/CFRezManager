@@ -194,7 +194,9 @@ internal static partial class LithTechObjExportCommand
         private readonly Dictionary<string, Dictionary<string, Dictionary<int, string>>>? bindings;
         private readonly Dictionary<string, Dictionary<string, Dictionary<int, string>>>? inferredBindings;
         private readonly Dictionary<string, Dictionary<string, string>>? childBindings;
-        internal sealed record ChildDeclaration(string Physical, string Md5, string Evidence, bool Alternative = false);
+        internal sealed record ChildDeclaration(string Physical, string Md5, string Evidence, bool Alternative = false,
+            bool ByIndex = false, string? RetargetTargetPrefix = null, string? RetargetSourcePrefix = null,
+            bool ReferenceAlias = false);
         private readonly Dictionary<string, Dictionary<string, ChildDeclaration>>? childDeclarations;
         internal bool HasBindings => bindings is not null;
 
@@ -438,17 +440,38 @@ internal static partial class LithTechObjExportCommand
                 var child = selected is null ? session.FindChild(item, reference) : session.Find(selected).Single();
                 if (child is null || !TryLoadModelDocument(child, out var motion, out _, true) ||
                     motion?.NativeSkeleton is not { Count: > 1 } || motion.NativeChildModels.Count != 0 ||
-                    motion.NativeAnimations.Count == 0 || !LithTechAnimation.MatchesChild(document, motion, i + 1)) continue;
+                    motion.NativeAnimations.Count == 0)
+                {
+                    if (declaration is not null) throw new InvalidDataException("Declared child could not be decoded: " + reference);
+                    continue;
+                }
+                bool retarget = declaration?.RetargetTargetPrefix is not null || declaration?.RetargetSourcePrefix is not null;
+                if (retarget && declaration!.ByIndex) throw new InvalidDataException("Conflicting child mapping modes: " + reference);
                 if (declaration is not null)
                 {
                     static string Package(string path) => string.Join("/", path.Replace('\\', '/').Split('/').Take(2));
-                    if (!document.NativeSkeleton!.Zip(motion.NativeSkeleton).All(p => p.First.Flags == p.Second.Flags) ||
-                        !string.Equals(Path.GetFileName(reference.Replace('\\', '/')), child.Name, StringComparison.OrdinalIgnoreCase) ||
+                    bool nameMatches = string.Equals(Path.GetFileName(reference.Replace('\\', '/')), child.Name, StringComparison.OrdinalIgnoreCase);
+                    bool verifiedAlias = declaration.ReferenceAlias && LithTechAnimation.SameBindSkeleton(document, motion);
+                    if ((!retarget && !document.NativeSkeleton!.Zip(motion.NativeSkeleton).All(p => p.First.Flags == p.Second.Flags)) ||
+                        (!nameMatches && !verifiedAlias) || (declaration.ReferenceAlias && !verifiedAlias) ||
                         (!declaration.Alternative && !Package(GetObjSourceResourcePath(item)).Equals(Package(GetObjSourceResourcePath(child)), StringComparison.OrdinalIgnoreCase)) ||
                         !string.Equals(child.ArchiveFile?.Md5, declaration.Md5, StringComparison.OrdinalIgnoreCase) ||
                         string.IsNullOrWhiteSpace(declaration.Evidence))
                         throw new InvalidDataException("Declared child failed source or skeleton checks: " + reference);
                 }
+                if (retarget)
+                    motion = LithTechAnimation.RetargetNamedChild(document, motion, i + 1,
+                        declaration!.RetargetTargetPrefix ?? "", declaration.RetargetSourcePrefix ?? "");
+                bool matches = declaration?.ByIndex == true
+                    ? LithTechAnimation.MatchesIndexedChild(document, motion, i + 1)
+                    : LithTechAnimation.MatchesChild(document, motion, i + 1);
+                if (!matches)
+                {
+                    if (declaration is not null) throw new InvalidDataException("Declared child hierarchy mismatch: " + reference);
+                    continue;
+                }
+                if (declaration?.ByIndex == true)
+                    motion = motion with { NativeSkeleton = document.NativeSkeleton, NativeMotionTransformKey = "indexed-v1" };
                 if (selected is not null)
                 {
                     if (declaration is null && !LithTechAnimation.SameBindSkeleton(document, motion))
