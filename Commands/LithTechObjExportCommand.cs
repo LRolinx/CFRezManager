@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows.Media;
@@ -183,20 +183,249 @@ internal static class LithTechObjExportCommand
         return true;
     }
 
+    // A batch keeps the archive tree and texture indices alive across individual exports.
+    private sealed class BatchSession
+    {
+        internal readonly ExplorerItem Root;
+        internal LithTechModelTextureLoader.GlobalTextureResolverState? Textures;
+        internal readonly Dictionary<string, ExplorerItem> Ltc;
+        private readonly Dictionary<string, List<ExplorerItem>> models = new(StringComparer.OrdinalIgnoreCase);
+        private readonly RezArchive?[] archives;
+        private readonly Dictionary<string, Dictionary<string, Dictionary<int, string>>>? bindings;
+        private readonly Dictionary<string, Dictionary<string, Dictionary<int, string>>>? inferredBindings;
+        internal bool HasBindings => bindings is not null;
+
+        internal BatchSession(string directory, string manifest)
+        {
+            string bindingFile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(manifest))!, "bindings.json");
+            if (File.Exists(bindingFile))
+                bindings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<int, string>>>>(
+                    File.ReadAllText(bindingFile)) ?? throw new InvalidDataException("Invalid batch bindings");
+              string inferredFile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(manifest))!, "inferred-bindings.json");
+              if (File.Exists(inferredFile))
+                  inferredBindings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<int, string>>>>(
+                      File.ReadAllText(inferredFile)) ?? throw new InvalidDataException("Invalid inferred bindings");
+            Root = BuildDirectoryTree(directory);
+            LoadAllArchives(Root);
+            var files = EnumerateFiles(Root).ToArray();
+            archives = files.Select(x => x.Archive).Where(x => x is not null).Distinct().ToArray();
+            Ltc = files.Where(x => x.FileExtension.Equals("ltc", StringComparison.OrdinalIgnoreCase))
+                .GroupBy(x => NormalizePath(x.OutputRelativePath), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            foreach (var item in files.Where(x => LithTechModelDecoder.IsCandidate(x.FileExtension)))
+            {
+                string full = NormalizePath(GetObjSourceResourcePath(item));
+                Add(full, item);
+                // Archive names may contain characters sanitized for disk output.
+                // Keep the archive's own spelling as a lookup key as well.
+                if (item.ArchiveFile is not null)
+                {
+                    string logical = NormalizePath(item.ArchiveFile.FullPath);
+                    Add(logical, item);
+                    string prefix = string.Join("/", full.Split('/').Take(2));
+                    Add(prefix + "/" + logical, item);
+                }
+                // REZ entries have an archive directory preceding the logical resource path.
+                var match = System.Text.RegularExpressions.Regex.Match(full, @"^rez\d*/[^/]+/(.+)$",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (match.Success) Add(match.Groups[1].Value, item);
+            }
+            Textures = LithTechModelTextureLoader.CreateGlobalResolverState(Root);
+        }
+
+        internal IReadOnlyList<string> ResolveBinding(string id, string mesh, int slot)
+        {
+              return TryBinding(bindings, id, mesh, slot) is string recorded ? [recorded] :
+                  TryBinding(inferredBindings, id, mesh, slot) is string inferred ? [inferred] : [];
+        }
+
+        private static string? TryBinding(Dictionary<string, Dictionary<string, Dictionary<int, string>>>? source,
+            string id, string mesh, int slot) =>
+            source is not null && source.TryGetValue(id, out var meshes) &&
+            meshes.TryGetValue(mesh.Trim().ToLowerInvariant(), out var slots) && slots.TryGetValue(slot, out var texture)
+                ? texture : null;
+
+        internal string BindingSource(string id, string mesh, int slot) =>
+            TryBinding(bindings, id, mesh, slot) is not null ? "recorded-mesh-slot" :
+            TryBinding(inferredBindings, id, mesh, slot) is not null ? "unique-basename-inferred" : "unmapped";
+
+        internal bool HasRecordedBindings(string id) => bindings?.ContainsKey(id) == true;
+
+        internal void ClearTextureCaches()
+        {
+            Textures = null;
+            LithTechModelTextureLoader.ClearDecodedTextureCaches(Root, archives);
+            Textures = LithTechModelTextureLoader.CreateGlobalResolverState(Root);
+            GC.Collect();
+        }
+
+        private void Add(string path, ExplorerItem item)
+        {
+            if (!models.TryGetValue(path, out var entries)) models[path] = entries = [];
+            if (!entries.Contains(item)) entries.Add(item);
+        }
+
+        private readonly Dictionary<ExplorerItem, string> hashes = new(ReferenceEqualityComparer.Instance);
+
+        internal ExplorerItem? FindChild(ExplorerItem parent, string reference)
+        {
+            string parentPath = NormalizePath(GetObjSourceResourcePath(parent));
+            string child = NormalizePath(reference).TrimStart('/');
+            string relative = parentPath[..(parentPath.LastIndexOf('/') + 1)] + child;
+            if (models.TryGetValue(relative, out var local) && local.Count == 1) return local[0];
+            // Child names are often relative to the logical directory and may
+            // reside in a different REZ package from the parent.
+            string logicalParent = NormalizePath(parent.ArchiveFile?.FullPath ?? parentPath);
+            string logicalRelative = logicalParent[..(logicalParent.LastIndexOf('/') + 1)] + child;
+            if (!models.TryGetValue(logicalRelative, out var candidates) &&
+                !models.TryGetValue(child, out candidates)) return null;
+            if (candidates.Count == 0) return null;
+            if (candidates.Count == 1) return candidates[0];
+            string archive = string.Join("/", parentPath.Split('/').Take(2)) + "/";
+            var sameArchive = candidates.Where(x => NormalizePath(GetObjSourceResourcePath(x))
+                .StartsWith(archive, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (sameArchive.Length == 1) return sameArchive[0];
+            string Hash(ExplorerItem item)
+            {
+                if (!hashes.TryGetValue(item, out string? hash))
+                    hashes[item] = hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                        ReadExplorerFileBytes(item, MaxObjModelBytes)));
+                return hash;
+            }
+            return candidates.Select(Hash).Distinct(StringComparer.Ordinal).Count() == 1
+                ? candidates.OrderBy(x => GetObjSourceResourcePath(x), StringComparer.OrdinalIgnoreCase).First() : null;
+        }
+
+        internal IReadOnlyList<ExplorerItem> Find(string path)
+        {
+            if (!models.TryGetValue(NormalizePath(path), out var entries))
+                throw new InvalidOperationException("Model path was not found: " + path);
+            if (entries.Count != 1)
+            {
+                string Hash(ExplorerItem item)
+                {
+                    if (!hashes.TryGetValue(item, out string? hash))
+                        hashes[item] = hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                            ReadExplorerFileBytes(item, MaxObjModelBytes)));
+                    return hash;
+                }
+                if (entries.Select(Hash).Distinct(StringComparer.Ordinal).Count() != 1)
+                    throw new InvalidOperationException("Multiple physical copies; supply an archive-qualified path: " + path);
+                return [entries.OrderBy(GetObjSourceResourcePath, StringComparer.OrdinalIgnoreCase).First()];
+            }
+            return entries;
+        }
+    }
+
+    internal static int RunBatch(string sourceRoot, string manifest, string output)
+    {
+        try
+        {
+            Directory.CreateDirectory(output);
+            var lines = File.ReadAllLines(manifest);
+            var session = new BatchSession(sourceRoot, manifest);
+            string logPath = Path.Combine(output, "export-status.tsv");
+            using var log = new StreamWriter(logPath, append: true, new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+            int failed = 0;
+            int attempted = 0;
+            foreach (string line in lines.Skip(1))
+            {
+                var fields = line.Split('\t');
+                if (fields.Length != 4 || fields[0].Length == 0) continue;
+                string id = fields[0], model = fields[1], context = fields[2], physical = fields[3];
+                if (id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '_'))
+                    throw new InvalidDataException("Invalid batch id");
+                string folder = Path.Combine(output, id);
+                string obj = Path.Combine(folder, id + ".obj");
+                string done = Path.Combine(folder, "export.done");
+                if (File.Exists(done)) continue;
+                try
+                {
+                    Directory.CreateDirectory(folder);
+                    var options = new Options(sourceRoot, [string.IsNullOrEmpty(physical) ? model : physical], obj,
+                        string.IsNullOrEmpty(context) ? null : context, true, false, null);
+                    LithTechObjExportResult result;
+                    if (session.HasBindings) result = ExportRecordedBatch(session, options, id);
+                    else
+                    {
+                        result = Export(options, out _, out int skipped, out var details, session);
+                        if (skipped > 0) throw new InvalidOperationException(string.Join(" | ", details));
+                    }
+                    File.WriteAllText(done, result.MissingTextureCount.ToString(CultureInfo.InvariantCulture));
+                    log.WriteLine($"{id}\texported\t{result.MissingTextureCount}\t");
+                }
+                catch (Exception ex)
+                {
+                    failed++;
+                    log.WriteLine($"{id}\tfailed\t\t{ex.Message.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ')}");
+                }
+                if (++attempted % 64 == 0) session.ClearTextureCaches();
+            }
+            return failed == 0 ? 0 : 1;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+    }
+
+    private static LithTechObjExportResult ExportRecordedBatch(BatchSession session, Options options, string id)
+    {
+        ExplorerItem item = session.Find(options.ModelQueries[0]).Single();
+        if (!TryLoadModelDocument(item, out var document, out string? error, true) || document is null)
+            throw new InvalidOperationException(error ?? "Decoder returned no model document.");
+        document = ApplyLtcShapeTextureBindings(item, document, session.Ltc);
+        string? inferred = null;
+        string context = options.TextureContext ?? "";
+        string revision = context.StartsWith("wegame:", StringComparison.Ordinal) ? context.Split('|', 2)[0][7..] : "";
+        string originalContext = revision.Length > 0 ? context[(context.IndexOf('|') + 1)..] : context;
+        if (!session.HasRecordedBindings(id) && originalContext.StartsWith("inventory:", StringComparison.Ordinal) && session.Textures is not null)
+        {
+            int[] slots = document.Meshes.SelectMany(m => m.TextureSlotIndices ?? []).Distinct().ToArray();
+            string logical = item.ArchiveFile?.FullPath.Replace('\\', '/') ?? "";
+            if (slots.Length == 1 && logical.StartsWith("Models/", StringComparison.OrdinalIgnoreCase))
+            {
+                string candidate = "ModelTextures/" + Path.ChangeExtension(logical[7..], ".dtx").Replace('\\', '/');
+                if (session.Textures.Resolve(candidate) is not null) inferred = candidate;
+            }
+        }
+        string ResourcePath(ExplorerItem resource) => revision.Length == 0 ? GetObjSourceResourcePath(resource) :
+            "wegame/" + (resource.ArchiveFile?.Md5 ?? revision) + "/" + GetObjSourceResourcePath(resource);
+        var source = new LithTechObjExportSource(Path.GetFileNameWithoutExtension(item.Name),
+            ResourcePath(item), document, CreateObjTextureResolver(item, session.Textures),
+            TextureContext: options.TextureContext,
+            BatchMeshSlotResolver: (mesh, slot) => inferred is not null ? [inferred] : session.ResolveBinding(id, mesh, slot),
+              BatchBindingSourceResolver: (mesh, slot) => inferred is not null ? "unique-path-inferred" : session.BindingSource(id, mesh, slot));
+        var sources = new List<LithTechObjExportSource> { source };
+        if (document.NativeSkeleton is { Count: > 1 })
+        {
+            for (int i = 0; i < document.NativeChildModels.Count; i++)
+            {
+                var child = session.FindChild(item, document.NativeChildModels[i]);
+                if (child is null || !TryLoadModelDocument(child, out var motion, out _, true) ||
+                    motion?.NativeSkeleton is not { Count: > 1 } || motion.NativeChildModels.Count != 0 ||
+                    motion.NativeAnimations.Count == 0 || !LithTechAnimation.MatchesChild(document, motion, i + 1)) continue;
+                sources.Add(source with { Name = Path.GetFileNameWithoutExtension(child.Name),
+                    ResourcePath = ResourcePath(child), Document = motion,
+                    TextureResolver = CreateObjTextureResolver(child, session.Textures) });
+            }
+        }
+        string motions = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(options.OutputPath))!, "motions");
+        return LithTechObjExporter.ExportForBlender(options.OutputPath, sources, motions);
+    }
+
     private static LithTechObjExportResult Export(
         Options options,
         out string mappingReportPath,
         out int skippedCount,
-        out List<string> skippedDetails)
+        out List<string> skippedDetails,
+        BatchSession? batch = null)
     {
-        ExplorerItem root = BuildDirectoryTree(options.SourceRoot);
-        LoadAllArchives(root);
+        ExplorerItem root = batch?.Root ?? BuildDirectoryTree(options.SourceRoot);
+        if (batch is null) LoadAllArchives(root);
 
         var matches = new List<ExplorerItem>();
         var seenMatches = new HashSet<ExplorerItem>(ReferenceEqualityComparer.Instance);
         foreach (string modelQuery in options.ModelQueries)
         {
-            foreach (ExplorerItem item in FindModelItems(root, modelQuery))
+            foreach (ExplorerItem item in batch is null ? FindModelItems(root, modelQuery) : batch.Find(modelQuery))
             {
                 if (seenMatches.Add(item))
                 {
@@ -216,7 +445,7 @@ internal static class LithTechObjExportCommand
             throw new InvalidOperationException($"Model queries matched {matches.Count.ToString(CultureInfo.InvariantCulture)} files; use more specific paths.");
         }
 
-        var globalTextureResolver = LithTechModelTextureLoader.CreateGlobalResolverState(root);
+        var globalTextureResolver = batch?.Textures ?? LithTechModelTextureLoader.CreateGlobalResolverState(root);
         Func<IEnumerable<string>, IReadOnlyList<string>>? textureConfigResolver = LithTechModelTextureConfigIndex.CreateResolver(root);
         Func<string, int, IReadOnlyList<string>>? textureSlotResolver = LithTechModelTextureConfigIndex.CreateTextureSlotResolver(root);
         Func<string, int, IReadOnlyList<string>>? inferredTextureSlotResolver =
@@ -271,7 +500,7 @@ internal static class LithTechObjExportCommand
         Func<IEnumerable<string>, IReadOnlyList<string>>? datTextureReferenceResolver = LithTechDatTextureReferenceIndex.CreateResolver(root);
         Func<IEnumerable<string>, IReadOnlyList<string>>? textureReferenceResolver =
             TextureReferenceResolver.Combine(textureConfigResolver, datTextureReferenceResolver);
-        Dictionary<string, ExplorerItem> ltcItemsByPath = EnumerateFiles(root)
+        Dictionary<string, ExplorerItem> ltcItemsByPath = batch?.Ltc ?? EnumerateFiles(root)
             .Where(item => string.Equals(item.FileExtension, "ltc", StringComparison.OrdinalIgnoreCase))
             .GroupBy(item => NormalizePath(item.OutputRelativePath), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
@@ -279,7 +508,8 @@ internal static class LithTechObjExportCommand
         skippedCount = 0;
         skippedDetails = [];
 
-        foreach (ModelObjExportJob job in BuildModelObjExportJobs(matches))
+        foreach (ModelObjExportJob job in batch is null ? BuildModelObjExportJobs(matches) :
+                 matches.Select(item => new ModelObjExportJob(item, SanitizePathSegment(Path.GetFileNameWithoutExtension(item.Name)))).ToList())
         {
             if (TryLoadModelDocument(job.Item, out LithTechModelDocument? document, out string? decodeError, options.BlenderData) &&
                 document is not null)
@@ -329,6 +559,26 @@ internal static class LithTechObjExportCommand
                     variantSlotUvTextureContextSlotResolver,
                     meshNameDerivedTextureSlotResolver,
                     meshNameDerivedTextureContextSlotResolver));
+
+                if (batch is not null && document.NativeSkeleton is { Count: > 1 })
+                {
+                    var parentSource = sources[^1];
+                    for (int childIndex = 0; childIndex < document.NativeChildModels.Count; childIndex++)
+                    {
+                        var child = batch.FindChild(job.Item, document.NativeChildModels[childIndex]);
+                        if (child is null || !TryLoadModelDocument(child, out var motion, out _, true) ||
+                            motion?.NativeSkeleton is not { Count: > 1 } || motion.NativeChildModels.Count != 0 ||
+                            motion.NativeAnimations.Count == 0 || !LithTechAnimation.MatchesChild(document, motion, childIndex + 1))
+                            continue;
+                        sources.Add(parentSource with
+                        {
+                            Name = Path.GetFileNameWithoutExtension(child.Name),
+                            ResourcePath = GetObjSourceResourcePath(child),
+                            Document = motion,
+                            TextureResolver = CreateObjTextureResolver(child, globalTextureResolver)
+                        });
+                    }
+                }
             }
             else
             {
@@ -344,7 +594,8 @@ internal static class LithTechObjExportCommand
         }
 
         LithTechObjExportResult result = options.BlenderData
-            ? LithTechObjExporter.ExportForBlender(options.OutputPath, sources)
+            ? LithTechObjExporter.ExportForBlender(options.OutputPath, sources,
+                batch is null ? null : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(options.OutputPath))!, "motions"))
             : LithTechObjExporter.Export(options.OutputPath, sources, options.NativeCoordinates);
         if (result.MissingTextureCount > 0)
         {

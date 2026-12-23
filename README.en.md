@@ -1,5 +1,7 @@
 # CF Rez Manager
 
+Batch model export for Unity is documented in [docs/character-batch.md](docs/character-batch.md).
+
 [简体中文](README.md) · [Download for Windows x64](https://github.com/LRolinx/CFRezManager/releases/latest)
 
 CF Rez Manager lets you browse, search, extract and repack LithTech and CrossFire REZ archives. It also opens loose files in extracted folders.

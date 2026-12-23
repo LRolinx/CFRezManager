@@ -4,6 +4,8 @@
 
 CF Rez Manager 用于浏览、搜索、解包和重新打包 LithTech / CrossFire 的 REZ 资源包，也能直接打开已解包目录中的散文件。
 
+角色和道具批量导出到 Unity 的命令见 [批量模型导出](docs/character-batch.md)。
+
 ## 能做什么
 
 - 跨包搜索资源，预览图片和 SPR 动画，播放音频与 FMOD BANK 中的单条音轨。

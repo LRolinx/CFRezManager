@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO;
 using System.Text;
@@ -35,7 +35,10 @@ internal sealed record LithTechObjExportSource(
     Func<string, int, IReadOnlyList<string>>? PreviewCharacterRoleTextureSlotResolver = null,
     Func<string, string, int, IReadOnlyList<string>>? VariantSlotUvTextureContextSlotResolver = null,
     Func<string, int, IReadOnlyList<string>>? MeshNameDerivedTextureSlotResolver = null,
-    Func<string, string, int, IReadOnlyList<string>>? MeshNameDerivedTextureContextSlotResolver = null);
+    Func<string, string, int, IReadOnlyList<string>>? MeshNameDerivedTextureContextSlotResolver = null,
+    Func<string, int, IReadOnlyList<string>>? BatchMeshSlotResolver = null,
+    string BatchBindingSource = "recorded-mesh-slot",
+    Func<string, int, string>? BatchBindingSourceResolver = null);
 
 internal sealed record LithTechObjExportResult(
     string ObjPath,
@@ -140,13 +143,13 @@ internal static class LithTechObjExporter
     public static LithTechObjExportResult Export(string objPath, IReadOnlyList<LithTechObjExportSource> sources, bool nativeCoordinates = false)
         => ExportCore(objPath, sources, null, nativeCoordinates);
 
-    internal static LithTechObjExportResult ExportForBlender(string objPath, IReadOnlyList<LithTechObjExportSource> sources)
+    internal static LithTechObjExportResult ExportForBlender(string objPath, IReadOnlyList<LithTechObjExportSource> sources, string? motionDirectory = null)
     {
         var rig = new BlenderRigWriter(sources);
-        return ExportCore(objPath, rig.Sources, rig);
+        return ExportCore(objPath, rig.Sources, rig, motionDirectory: motionDirectory);
     }
 
-    private static LithTechObjExportResult ExportCore(string objPath, IReadOnlyList<LithTechObjExportSource> sources, BlenderRigWriter? rig, bool nativeCoordinates = false)
+    private static LithTechObjExportResult ExportCore(string objPath, IReadOnlyList<LithTechObjExportSource> sources, BlenderRigWriter? rig, bool nativeCoordinates = false, string? motionDirectory = null)
     {
         if (sources.Count == 0)
         {
@@ -183,6 +186,9 @@ internal static class LithTechObjExporter
         var textureSlotReports = new List<ObjTextureSlotReport>();
         var invalidGeometryMeshes = new List<ObjInvalidMeshReport>();
         ExportTransform transform = nativeCoordinates ? new ExportTransform(0, 0, 0, 1) : CalculateExportTransform(sources);
+        if (motionDirectory is not null)
+            File.WriteAllText(Path.ChangeExtension(fullObjPath, ".transform.json"),
+                System.Text.Json.JsonSerializer.Serialize(new { center = new[] { transform.CenterX, transform.CenterY, transform.CenterZ }, scale = transform.Scale }));
         var rigMeshes = new Dictionary<LithTechMesh, string>(ReferenceEqualityComparer.Instance);
 
         using var objWriter = new StreamWriter(fullObjPath, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
@@ -324,7 +330,7 @@ internal static class LithTechObjExporter
 
         WriteMaterialLibrary(mtlPath, materials);
         rig?.Write(fullObjPath, rigMeshes, transform.CenterX, transform.CenterY,
-            transform.CenterZ, transform.Scale, meshCount);
+            transform.CenterZ, transform.Scale, meshCount, motionDirectory);
         int missingTextureCount = textureReports.Count(report => string.IsNullOrWhiteSpace(report.ExportedRelativePath));
         string textureReportPath = Path.Combine(outputDirectory, $"{baseName}_texture_report.txt");
         string textureSlotReportPath = Path.Combine(outputDirectory, $"{baseName}_texture_slots.tsv");
@@ -382,7 +388,12 @@ internal static class LithTechObjExporter
             IReadOnlyList<string> references;
             string resolverName;
             bool contextConflict = false;
-            if (useContextBinding)
+            if (source.BatchMeshSlotResolver is not null)
+            {
+                references = source.BatchMeshSlotResolver(mesh.Name, skinSlotIndex);
+                resolverName = source.BatchBindingSourceResolver?.Invoke(mesh.Name, skinSlotIndex) ?? source.BatchBindingSource;
+            }
+            else if (useContextBinding)
             {
                 TextureContextSlotResolution contextResolution = ResolveTextureContextSlot(
                     source, modelReference, textureContexts, skinSlotIndex);
@@ -693,7 +704,11 @@ internal static class LithTechObjExporter
                 yield return candidateEnumerator.Current;
             }
         }
-        string materialKey = !string.IsNullOrEmpty(textureKey)
+        string batchKey = source.BatchMeshSlotResolver is null ? string.Empty : string.Join("|",
+            (mesh.TextureSlotIndices ?? []).SelectMany(slot => source.BatchMeshSlotResolver(mesh.Name, slot)));
+        string materialKey = source.BatchMeshSlotResolver is not null
+            ? (batchKey.Length > 0 ? "batch:" + batchKey : $"batch-solid:{meshIndex}")
+            : !string.IsNullOrEmpty(textureKey)
             ? $"texture:{textureKey}"
             : !string.IsNullOrWhiteSpace(materialHintKey)
                 ? $"hint:{materialHintKey}"
@@ -800,6 +815,15 @@ internal static class LithTechObjExporter
     internal static IEnumerable<string> EnumerateTextureCandidates(LithTechMesh mesh, LithTechObjExportSource source)
     {
         var yielded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (source.BatchMeshSlotResolver is not null)
+        {
+            foreach (int slot in (mesh.TextureSlotIndices ?? []).Distinct())
+                foreach (string reference in source.BatchMeshSlotResolver(mesh.Name, slot))
+                    if (yielded.Add(reference)) yield return reference;
+            if (yielded.Count == 0 && !string.IsNullOrWhiteSpace(mesh.TexturePath))
+                yield return mesh.TexturePath;
+            yield break;
+        }
         string[] textureContexts = ParseTextureContexts(source.TextureContext);
         bool hasContextResolver = source.TextureContextSlotResolver is not null && textureContexts.Length > 0;
         string slotModelReference = string.IsNullOrWhiteSpace(source.ResourcePath)

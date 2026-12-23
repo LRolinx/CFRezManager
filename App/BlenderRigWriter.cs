@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Numerics;
 using System.Text.Json;
 
@@ -11,9 +11,11 @@ internal sealed class BlenderRigWriter
     private readonly Dictionary<LithTechModelDocument, List<(int Child, LithTechModelDocument Motion)>> links =
         new(ReferenceEqualityComparer.Instance);
     internal IReadOnlyList<LithTechObjExportSource> Sources { get; }
+    private readonly Dictionary<LithTechModelDocument, string> paths = new(ReferenceEqualityComparer.Instance);
 
     internal BlenderRigWriter(IReadOnlyList<LithTechObjExportSource> sources)
     {
+        foreach (var source in sources) paths[source.Document] = source.ResourcePath;
         var native = sources.Where(s => s.Document.NativeSkeleton is { Count: > 0 }).ToArray();
         var attached = new HashSet<LithTechModelDocument>(ReferenceEqualityComparer.Instance);
         foreach (var parent in native.Where(s => s.Document.Meshes.Count > 0))
@@ -38,7 +40,7 @@ internal sealed class BlenderRigWriter
     }
 
     internal void Write(string obj, Dictionary<LithTechMesh, string> ids,
-        double x, double y, double z, double scale, int meshCount)
+        double x, double y, double z, double scale, int meshCount, string? motionDirectory = null)
     {
         var native = Sources.Where(s => s.Document.NativeSkeleton is { Count: > 0 }).ToArray();
         if (native.Length == 0) return;
@@ -57,10 +59,21 @@ internal sealed class BlenderRigWriter
             var model = source.Document;
             var bones = model.NativeSkeleton!;
             var children = links.GetValueOrDefault(model) ?? [];
+            string? motionKey = null;
+            if (motionDirectory is not null && (model.NativeAnimations.Count > 0 || children.Count > 0))
+            {
+                // A shared motion is valid only for the same bind skeleton and source bindings.
+                string identity = JsonSerializer.Serialize(bones) + "|" +
+                    (model.NativeAnimations.Count > 0 ? source.ResourcePath : "") + "|" +
+                    string.Join("|", children.Select(c => c.Child + ":" + paths[c.Motion])) + "|" +
+                    JsonSerializer.Serialize(model.NativeAnimationBindings);
+                motionKey = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                    System.Text.Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();
+            }
             JsonSerializer.Serialize(json, new
             {
                 type = "rig", name = model.Name, bones, children = model.NativeChildModels,
-                error = model.NativeAnimationError, linked = children.Select(c => c.Child)
+                error = model.NativeAnimationError, linked = children.Select(c => c.Child), motionKey
             });
             EndRecord();
             foreach (var mesh in model.Meshes)
@@ -98,7 +111,75 @@ internal sealed class BlenderRigWriter
                     }
                 }
             }
-            foreach (var (clip, translation) in Clips())
+            if (motionKey is not null && motionDirectory is not null)
+            {
+                Directory.CreateDirectory(motionDirectory);
+                string path = Path.Combine(motionDirectory, motionKey + ".cfmotion.gz");
+                if (!File.Exists(path))
+                {
+                    string temporary = path + ".tmp";
+                    try
+                    {
+                        WriteMotion(temporary, bones, Clips());
+                        File.Move(temporary, path);
+                    }
+                    finally { File.Delete(temporary); }
+                }
+            }
+            else WriteClips(json, stream, bones, Clips());
+        }
+    }
+
+    // Compact local transforms preserve native key times. The Unity importer converts
+    // them into the imported model's bone coordinate systems.
+    private static void WriteMotion(string path, IReadOnlyList<LithTechSkeletonNode> bones,
+        IEnumerable<(LithTechAnimation Clip, Vector3 Translation)> input)
+    {
+        var clips = input.Where(x => x.Clip.Times.Length > 0).ToArray();
+        using var file = File.Create(path);
+        using var gzip = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionLevel.Fastest);
+        using var writer = new BinaryWriter(gzip, System.Text.Encoding.UTF8);
+        writer.Write(0x314D4643); // CFM1
+        writer.Write(bones.Count);
+        foreach (var bone in bones)
+        {
+            writer.Write(bone.Name);
+            writer.Write(bone.ParentIndex);
+            writer.Write(bone.Flags);
+            foreach (float value in bone.GlobalBindMatrix) writer.Write(value);
+        }
+        writer.Write(clips.Length);
+        foreach (var (clip, translation) in clips)
+        {
+            writer.Write(clip.Name);
+            writer.Write(clip.Times.Length);
+            for (int i = 0; i < clip.Times.Length; i++)
+            {
+                writer.Write(clip.Times[i]);
+                writer.Write(i < clip.Events.Length ? clip.Events[i] ?? "" : "");
+            }
+            var first = clip.Sample(0);
+            var initial = LithTechPoseEvaluator.Evaluate(bones, first, first, 0, translation).LocalTransforms;
+            for (int frame = 0; frame < clip.Times.Length; frame++)
+            {
+                var samples = frame == 0 ? first : clip.Sample(frame);
+                for (int i = 0; i < bones.Count; i++)
+                {
+                    var sample = samples[i];
+                    Vector3 position = (bones[i].Flags & 2) != 0 ? initial[i].Translation :
+                        sample.Position + (bones[i].ParentIndex < 0 ? translation : Vector3.Zero);
+                    Quaternion rotation = Quaternion.Normalize(sample.Rotation);
+                    writer.Write(position.X); writer.Write(position.Y); writer.Write(position.Z);
+                    writer.Write(rotation.X); writer.Write(rotation.Y); writer.Write(rotation.Z); writer.Write(rotation.W);
+                }
+            }
+        }
+    }
+
+    private static void WriteClips(Utf8JsonWriter json, Stream stream, IReadOnlyList<LithTechSkeletonNode> bones,
+        IEnumerable<(LithTechAnimation Clip, Vector3 Translation)> clips)
+    {
+            foreach (var (clip, translation) in clips)
             {
                 if (clip.Times.Length == 0) continue;
                 json.WriteStartObject();
@@ -127,9 +208,10 @@ internal sealed class BlenderRigWriter
                 }
                 json.WriteEndArray();
                 json.WriteEndObject();
-                EndRecord();
+                json.Flush();
+                stream.WriteByte(10);
+                json.Reset(stream);
             }
-        }
     }
 
     private static IEnumerable<double[]> Weights(LithTechVertexSkin skin)

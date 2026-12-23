@@ -5440,6 +5440,17 @@ internal static partial class LithTechModelTextureConfigIndex
             modelsWithSlotSpecificBindings.Add(modelPath);
         }
 
+        // Context keys are stored as model + NUL + context. Index them once so
+        // deferred bindings do not scan every context for each candidate.
+        var contextsByModel = new Dictionary<string, List<Dictionary<int, string?>>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, slots) in byModelContext)
+        {
+            int separator = key.IndexOf('\0');
+            if (separator < 0) continue;
+            string model = key[..separator];
+            if (!contextsByModel.TryGetValue(model, out var entries)) contextsByModel[model] = entries = [];
+            entries.Add(slots);
+        }
         foreach (DeferredCftMotionSkinBinding binding in deferredCftMotionSkinBindings)
         {
             string parentResourcePath = NormalizeKey(binding.ParentModelPath);
@@ -5457,7 +5468,7 @@ internal static partial class LithTechModelTextureConfigIndex
                 !parentSlots.Contains(0) ||
                 !HasMatchingModelTextureSlotMapping(
                     byModelPath,
-                    byModelContext,
+                    contextsByModel,
                     parentModelPath,
                     0,
                     binding.TexturePath))
@@ -5485,12 +5496,20 @@ internal static partial class LithTechModelTextureConfigIndex
             AddModelTextureSlotMapping(byModelPath, relatedModelPath, 0, binding.TexturePath);
             foreach (string contextKey in binding.ContextKeys)
             {
+                string key = relatedModelPath + '\0' + NormalizeLooseKey(contextKey);
+                bool existed = byModelContext.ContainsKey(key);
                 AddModelTextureContextSlotMapping(
                     byModelContext,
                     relatedModelPath,
                     contextKey,
                     0,
                     binding.TexturePath);
+                if (!existed && byModelContext.TryGetValue(key, out var slots))
+                {
+                    if (!contextsByModel.TryGetValue(relatedModelPath, out var entries))
+                        contextsByModel[relatedModelPath] = entries = [];
+                    entries.Add(slots);
+                }
             }
 
             modelsWithSlotSpecificBindings.Add(relatedModelPath);
@@ -11004,7 +11023,7 @@ internal static partial class LithTechModelTextureConfigIndex
 
     private static bool HasMatchingModelTextureSlotMapping(
         IReadOnlyDictionary<string, Dictionary<int, string?>> byModelPath,
-        IReadOnlyDictionary<string, Dictionary<int, string?>> byModelContext,
+        IReadOnlyDictionary<string, List<Dictionary<int, string?>>> contextsByModel,
         string modelPath,
         int slotIndex,
         string texturePath)
@@ -11016,10 +11035,8 @@ internal static partial class LithTechModelTextureConfigIndex
             return true;
         }
 
-        string contextPrefix = modelPath + "\0";
-        return byModelContext.Any(pair =>
-            pair.Key.StartsWith(contextPrefix, StringComparison.OrdinalIgnoreCase) &&
-            pair.Value.TryGetValue(slotIndex, out string? contextTexture) &&
+        return contextsByModel.TryGetValue(modelPath, out var contexts) && contexts.Any(slots =>
+            slots.TryGetValue(slotIndex, out string? contextTexture) &&
             string.Equals(contextTexture, texturePath, StringComparison.OrdinalIgnoreCase));
     }
 

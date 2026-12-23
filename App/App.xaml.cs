@@ -51,6 +51,20 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        if (e.Args.Length == 3 && (e.Args[0] == "--model-inventory" || e.Args[0] == "--texture-inventory"))
+        {
+            ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+            Shutdown(LithTechModelInventoryCommand.Run(e.Args[1], e.Args[2], e.Args[0] == "--texture-inventory"));
+            return;
+        }
+
+        if (e.Args.Length == 4 && e.Args[0] == "--export-model-batch")
+        {
+            ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+            Shutdown(LithTechObjExportCommand.RunBatch(e.Args[1], e.Args[2], e.Args[3]));
+            return;
+        }
+
         if (LithTechObjExportCommand.IsInvocation(e.Args))
         {
             ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;

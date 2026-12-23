@@ -1,0 +1,18 @@
+# 批量模型导出
+
+批量模式从资源目录读取模型、贴图和骨骼动画，供 Unity 重建工具使用。先编译项目，再执行以下命令。
+
+```powershell
+dotnet build .\CFRezManager.csproj -c Release
+dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --model-inventory '<游戏资源目录>' '<清单.tsv>'
+dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --texture-inventory '<游戏资源目录>' '<贴图清单.tsv>'
+dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --export-model-batch '<游戏资源目录>' '<任务.tsv>' '<输出目录>'
+```
+
+任务文件为 UTF-8 TSV，表头依次为 `id`、`model`、`context`、`physical`。`id` 只允许英文字母、数字、连字符和下划线。`model` 是逻辑资源路径，`context` 为贴图选择上下文，`physical` 为可选的压缩包限定路径。同名模型有多个物理副本时须提供限定路径。
+
+每项输出 OBJ、MTL、PNG、变换信息和可用的骨架数据。共享动画以压缩的 CFM1 格式写入 `motions`。`export.done` 表示该项已完成，重新运行时会跳过。`export-status.tsv` 记录结果和缺失贴图数量。子模型只有在骨骼兼容时才绑定，未绑定项保留在骨架数据中。
+
+`--model-inventory` 列出角色、手臂、道具和 UGC 目录中的模型路径及归档校验值。任务文件旁的 `bindings.json` 可提供按资源 ID、网格名和槽位索引组织的贴图路径。批量模式优先使用这些绑定。缺少绑定的条目保留缺项记录。
+
+`--texture-inventory` 列出 `ModelTextures` 中的 DTX 文件。任务目录也可提供 `inferred-bindings.json`，格式与 `bindings.json` 相同。导出报告会将这些绑定标为推定。
