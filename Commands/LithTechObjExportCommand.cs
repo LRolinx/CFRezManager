@@ -193,11 +193,16 @@ internal static partial class LithTechObjExportCommand
         private readonly RezArchive?[] archives;
         private readonly Dictionary<string, Dictionary<string, Dictionary<int, string>>>? bindings;
         private readonly Dictionary<string, Dictionary<string, Dictionary<int, string>>>? inferredBindings;
+        private readonly Dictionary<string, Dictionary<string, string>>? childBindings;
         internal bool HasBindings => bindings is not null;
 
         internal BatchSession(string directory, string manifest)
         {
             string bindingFile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(manifest))!, "bindings.json");
+            string childFile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(manifest))!, "child-bindings.json");
+            if (File.Exists(childFile))
+                childBindings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(
+                    File.ReadAllText(childFile)) ?? throw new InvalidDataException("Invalid child bindings");
             if (File.Exists(bindingFile))
                 bindings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<int, string>>>>(
                     File.ReadAllText(bindingFile)) ?? throw new InvalidDataException("Invalid batch bindings");
@@ -266,6 +271,19 @@ internal static partial class LithTechObjExportCommand
         }
 
         private readonly Dictionary<ExplorerItem, string> hashes = new(ReferenceEqualityComparer.Instance);
+
+        internal IEnumerable<ExplorerItem> CharacterCandidates(string reference)
+        {
+            string name = Path.GetFileName(reference.Replace('\\', '/'));
+            return models.Values.SelectMany(items => items).Distinct()
+                .Where(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase) &&
+                    (item.ArchiveFile?.FullPath.Replace('\\', '/') ?? "")
+                        .StartsWith("Models/Character/", StringComparison.OrdinalIgnoreCase));
+        }
+
+        internal string? ChildOverride(string id, string reference) =>
+            childBindings is not null && childBindings.TryGetValue(id, out var children) &&
+            children.TryGetValue(reference, out var path) ? path : null;
 
         internal ExplorerItem? FindChild(ExplorerItem parent, string reference)
         {
@@ -388,6 +406,8 @@ internal static partial class LithTechObjExportCommand
         }
         string ResourcePath(ExplorerItem resource) => revision.Length == 0 ? GetObjSourceResourcePath(resource) :
             "wegame/" + (resource.ArchiveFile?.Md5 ?? revision) + "/" + GetObjSourceResourcePath(resource);
+        var resolvedChildren = new Dictionary<int, string>();
+        document = document with { NativeResolvedChildPaths = resolvedChildren };
         var source = new LithTechObjExportSource(Path.GetFileNameWithoutExtension(item.Name),
             ResourcePath(item), document, CreateObjTextureResolver(item, session.Textures),
             TextureContext: options.TextureContext,
@@ -398,10 +418,18 @@ internal static partial class LithTechObjExportCommand
         {
             for (int i = 0; i < document.NativeChildModels.Count; i++)
             {
-                var child = session.FindChild(item, document.NativeChildModels[i]);
+                string reference = document.NativeChildModels[i];
+                string? childOverride = session.ChildOverride(id, reference);
+                var child = childOverride is null ? session.FindChild(item, reference) : session.Find(childOverride).Single();
                 if (child is null || !TryLoadModelDocument(child, out var motion, out _, true) ||
                     motion?.NativeSkeleton is not { Count: > 1 } || motion.NativeChildModels.Count != 0 ||
                     motion.NativeAnimations.Count == 0 || !LithTechAnimation.MatchesChild(document, motion, i + 1)) continue;
+                if (childOverride is not null)
+                {
+                    if (!LithTechAnimation.SameBindSkeleton(document, motion))
+                        throw new InvalidDataException("Child override has a different bind skeleton: " + reference);
+                    resolvedChildren[i + 1] = ResourcePath(child);
+                }
                 sources.Add(source with { Name = Path.GetFileNameWithoutExtension(child.Name),
                     ResourcePath = ResourcePath(child), Document = motion,
                     TextureResolver = CreateObjTextureResolver(child, session.Textures) });

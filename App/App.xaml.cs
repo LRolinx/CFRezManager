@@ -51,6 +51,13 @@ public partial class App : System.Windows.Application
             return;
         }
 
+        if (e.Args.Length == 4 && e.Args[0] == "--character-motion-audit")
+        {
+            ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;
+            Shutdown(LithTechObjExportCommand.RunCharacterMotionAudit(e.Args[1], e.Args[2], e.Args[3]));
+            return;
+        }
+
         if (e.Args.Length == 4 && e.Args[0] == "--character-skin-export")
         {
             ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown;

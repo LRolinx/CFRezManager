@@ -10,6 +10,14 @@ public sealed record LithTechAnimationBinding(int ChildIndex, int Index, string 
 
 public sealed class LithTechAnimation
 {
+    internal static bool SameBindSkeleton(LithTechModelDocument a, LithTechModelDocument b) =>
+        a.NativeSkeleton is { Count: > 1 } left && b.NativeSkeleton is { } right &&
+        left.Count == right.Count && left.Zip(right).All(pair =>
+            pair.First.Index == pair.Second.Index && pair.First.ParentIndex == pair.Second.ParentIndex &&
+            pair.First.Name.Equals(pair.Second.Name, StringComparison.OrdinalIgnoreCase) &&
+            pair.First.Flags == pair.Second.Flags &&
+            pair.First.GlobalBindMatrix.SequenceEqual(pair.Second.GlobalBindMatrix));
+
     internal static bool MatchesChild(LithTechModelDocument model, LithTechModelDocument motion, int child)
     {
         var a = model.NativeSkeleton!;

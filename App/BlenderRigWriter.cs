@@ -25,10 +25,13 @@ internal sealed class BlenderRigWriter
             for (int i = 0; i < model.NativeChildModels.Count; i++)
             {
                 string reference = model.NativeChildModels[i].Replace('\\', '/').TrimStart('/');
+                model.NativeResolvedChildPaths.TryGetValue(i + 1, out string? resolved);
                 // A motion library may contain its own reference meshes. Only
                 // consume an explicitly selected, unambiguous leaf declaration.
                 var candidates = native.Where(s => s.Document.NativeChildModels.Count == 0 &&
-                    ("/" + s.ResourcePath.Replace('\\', '/')).EndsWith("/" + reference, StringComparison.OrdinalIgnoreCase)).ToArray();
+                    (resolved is not null
+                        ? s.ResourcePath.Replace('\\', '/').Equals(resolved.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)
+                        : ("/" + s.ResourcePath.Replace('\\', '/')).EndsWith("/" + reference, StringComparison.OrdinalIgnoreCase))).ToArray();
                 if (candidates.Length != 1) continue;
                 var motion = candidates[0].Document;
                 if (motion.NativeAnimations.Count == 0 || !LithTechAnimation.MatchesChild(model, motion, i + 1)) continue;

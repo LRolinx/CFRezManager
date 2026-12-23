@@ -20,6 +20,7 @@ public sealed record LithTechModelDocument(
     public IReadOnlyList<LithTechSkeletonNode>? NativeSkeleton { get; init; }
     public IReadOnlyList<LithTechAnimation> NativeAnimations { get; init; } = [];
     public IReadOnlyList<string> NativeChildModels { get; init; } = [];
+    internal IReadOnlyDictionary<int, string> NativeResolvedChildPaths { get; init; } = new Dictionary<int, string>();
     public IReadOnlyList<LithTechAnimationBinding> NativeAnimationBindings { get; init; } = [];
     public string? NativeAnimationError { get; init; }
 }
