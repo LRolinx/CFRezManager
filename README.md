@@ -100,6 +100,14 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle -
 
 世界资源导出、客户端特效导出与资源搜索的 `--texture-archives` 支持用分号分隔多个目录。相同路径存在不同内容时，导出会报告冲突。地图 DAT 仍由 `--archive` 指定。
 
+使用 `--verify-world-textures` 对照地图清单中的 DTX 与项目 PNG。输入为 JSON 数组，每项包含 `source`、可选的 `resolvedSource`、`sha256`、`archive` 和相对项目的 `texture`。命令核对源文件哈希及解码后的 BGRA 像素，结果写入 JSON。该检查使用导出器的 DTX 解码器，无法独立验证解码算法。
+
+附加 `--raw-output "D:\.Temp\world-dtx"` 可按源文件 SHA-256 导出 DTX，供独立解码对照。
+
+~~~powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --verify-world-textures --texture-archives "<REZ目录>" --manifest "D:\.Temp\textures.json" --project "<Unity项目目录>" --output "D:\.Temp\texture-audit.json"
+~~~
+
 用 `--extract-rez-resource --archive "<压缩包.rez>" --resource "<完整路径>" --output "<文件>"` 提取原始资源。客户端特效可单独导出
 
 ```powershell

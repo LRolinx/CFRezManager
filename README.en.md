@@ -91,6 +91,14 @@ Use `--search-rez-resource --texture-archives "<REZ directory>" --query "name1;n
 
 World bundle exports, client effect exports, and resource searches accept multiple semicolon-separated directories in `--texture-archives`. Exports report conflicting copies of the same resource. The world DAT still comes from `--archive`.
 
+Use `--verify-world-textures` to compare source DTX files with project PNGs. The JSON manifest is an array of entries containing `source`, optional `resolvedSource`, `sha256`, `archive`, and project-relative `texture`. The command checks source hashes and decoded BGRA pixels and writes a JSON report. It uses the exporter's DTX decoder, so it cannot independently validate the decoder.
+
+Add `--raw-output "D:\.Temp\world-dtx"` to export source DTX files by SHA-256 for independent decoding.
+
+~~~powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --verify-world-textures --texture-archives "<REZ directory>" --manifest "D:\.Temp\textures.json" --project "<Unity project directory>" --output "D:\.Temp\texture-audit.json"
+~~~
+
 Use `--extract-rez-resource --archive "<archive.rez>" --resource "<full path>" --output "<file>"` to extract stored bytes. Export client effects separately with
 
 ```powershell

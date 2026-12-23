@@ -34,6 +34,7 @@ internal static class LithTechWorldBundleCommand
     public static bool IsInvocation(string[] args) =>
         args.Contains("--export-world-bundle", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--export-world-catalog", StringComparer.OrdinalIgnoreCase) ||
+        args.Contains("--verify-world-textures", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--extract-world-catalog", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--inspect-client-fx", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--search-rez-resource", StringComparer.OrdinalIgnoreCase) ||
@@ -53,6 +54,10 @@ internal static class LithTechWorldBundleCommand
             }
             if (args.Contains("--export-world-catalog", StringComparer.OrdinalIgnoreCase))
                 return LithTechWorldCatalog.Export(Option("--texture-archives"), Option("--output"));
+            if (args.Contains("--verify-world-textures", StringComparer.OrdinalIgnoreCase))
+                return LithTechWorldTextureAudit.Run(Option("--texture-archives"), Option("--manifest"),
+                    Option("--project"), Option("--output"),
+                    args.Contains("--raw-output", StringComparer.OrdinalIgnoreCase) ? Option("--raw-output") : null);
             if (args.Contains("--extract-world-catalog", StringComparer.OrdinalIgnoreCase))
                 return LithTechWorldCatalog.Extract(Option("--texture-archives"), Option("--output"));
             if (args.Contains("--inspect-client-fx", StringComparer.OrdinalIgnoreCase))
