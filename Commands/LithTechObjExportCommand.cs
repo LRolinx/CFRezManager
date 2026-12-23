@@ -5,7 +5,7 @@ using System.Windows.Media;
 
 namespace CFRezManager;
 
-internal static class LithTechObjExportCommand
+internal static partial class LithTechObjExportCommand
 {
     private const int MaxObjModelBytes = 128 * 1024 * 1024;
     private const int MaxObjWorldDatBytes = 256 * 1024 * 1024;

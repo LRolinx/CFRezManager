@@ -16,3 +16,11 @@ dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --export-model-batch '<�
 `--model-inventory` 列出角色、手臂、道具和 UGC 目录中的模型路径及归档校验值。任务文件旁的 `bindings.json` 可提供按资源 ID、网格名和槽位索引组织的贴图路径。批量模式优先使用这些绑定。缺少绑定的条目保留缺项记录。
 
 `--texture-inventory` 列出 `ModelTextures` 中的 DTX 文件。任务目录也可提供 `inferred-bindings.json`，格式与 `bindings.json` 相同。导出报告会将这些绑定标为推定。
+
+角色皮肤变体可单独导出，复用模型预览中的角色映射规则。
+
+```powershell
+dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --character-skin-export '<游戏目录>' '<清单.tsv>' '<输出目录>'
+```
+
+清单列为 `id`、`model`、`physical`。输出包含 `plans.jsonl` 和按内容哈希命名的 PNG。每条记录保留网格槽位、皮肤标签和贴图来源。无法解码的模型记录为错误，命令返回非零状态。预览规则中包含推定映射，使用前需核对。

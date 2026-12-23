@@ -1,6 +1,6 @@
 # CF Rez Manager
 
-Batch model export for Unity is documented in [docs/character-batch.md](docs/character-batch.md).
+Batch model and character skin export for Unity are documented in [docs/character-batch.md](docs/character-batch.md).
 
 [简体中文](README.md) · [Download for Windows x64](https://github.com/LRolinx/CFRezManager/releases/latest)
 
