@@ -150,8 +150,6 @@ internal static class LithTechClientFxExporter
                         Floats(Convert.FromBase64String(p.data)).Any(v => !float.IsFinite(v))))) Limit("3D particle rotation");
                     if (type == "LTBModel" && (Nonzero("MinAngularVelocity") && P("MinAngularVelocity")?.type == 4 ||
                         Nonzero("MaxAngularVelocity") && P("MaxAngularVelocity")?.type == 4)) Limit("3D particle rotation");
-                    if (type == "ModelParticleSystem" && Enumerable.Range(1, 4).Any(i => Reference(Text("Skin" + i)) != null ||
-                        Reference(Text("SpriteSkin" + i)) != null)) Limit("multiple model skins");
                 }
                 string facing = Text("Facing").Split(',')[0], blend = Text("BlendMode").Split(',')[0];
                 if (type == "LTBModel" && Text("RenderStyle0").Contains("ADDITIVE", StringComparison.OrdinalIgnoreCase)) blend = "additive";
@@ -184,12 +182,13 @@ internal static class LithTechClientFxExporter
                     meshes = doc.Meshes.Select(m =>
                     {
                         var meshAnimation = animation;
-                        if (type == "LTBModel")
+                        if (modelType)
                         {
                             var slots = m.TextureSlotIndices?.Where(s => s >= 0 && s < 5).Distinct().ToArray() ?? [];
                             if (slots.Length > 1) Limit("multiple texture stages");
                             if (slots.Length > 0 && ModelAnimation(slots[0]) is { } bound) meshAnimation = bound;
-                            else if (Enumerable.Range(1, 4).Any(i => ModelAnimation(i).HasValue)) Limit("unknown model skin binding");
+                            else if (slots.Length > 0 || Enumerable.Range(1, 4).Any(i => ModelAnimation(i).HasValue))
+                                Limit("unknown model skin binding");
                         }
                         return new Mesh(m.Vertices.SelectMany(v => new[] { (float)v.X, (float)v.Y, (float)v.Z }).ToArray(),
                             m.TextureCoordinates?.SelectMany(v => new[] { (float)v.X, (float)v.Y }).ToArray() ?? [],

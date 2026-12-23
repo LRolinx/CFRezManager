@@ -99,6 +99,8 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --te
 
 The exporter reads FXF models, sprites, curves and resource references and decodes sprite frames. It exports basic LTBModel, Sprite, particle, model particle, dynamic light and lens flare data. JSON includes direction, dimensions and source properties for scene conversion. Model particles retain three-axis angular velocity, with invalid vectors reported as limitations. World bundles list DAT effect references in `world.json`.
 
+Model particles retain per-mesh texture slots and skin resources. Multiple texture stages and unresolved bindings are reported as limitations.
+
 Missing or unsupported effects fail by default. Use `--allow-missing` to export available elements. `missingEffects` lists incomplete effects and `missingResources` lists missing paths. Each effect includes `complete` and `limitations` fields, while `unsupported` retains source elements and properties. To inspect definitions separately
 
 ```powershell
