@@ -64,7 +64,7 @@ internal static class LithTechClientFxExporter
         {
             string type = e.type.Split(';')[0];
             string facing = e.properties.FirstOrDefault(p => p.name == "Facing") is { } f ? Value(f).Split(',')[0] : "";
-            return type is "ParticleSystem" or "ModelParticleSystem" or "FlareSpriteFX" or "DynaLight" ||
+            return type is "ParticleSystem" or "ModelParticleSystem" or "FlareSpriteFX" or "DynaLight" or "Null" ||
                 (type == "Sprite" && facing is "0" or "1" or "2") ||
                 (type == "LTBModel" && facing is "0" or "1" or "2");
         }
@@ -136,7 +136,8 @@ internal static class LithTechClientFxExporter
             var limitations = new List<string>();
             bool complete = sources[name].All(Supported);
             limitations.AddRange(sources[name].Where(e => !Supported(e)).Select(e => e.type + ": unsupported element"));
-            foreach (var source in sources[name].Where(Supported))
+            // Invisible anchors are appended so existing visual element indices remain stable.
+            foreach (var source in sources[name].Where(Supported).OrderBy(e => e.type.Split(';')[0] == "Null" ? 1 : 0))
             {
                 string type = source.type.Split(';')[0];
                 var props = source.properties;
@@ -152,6 +153,14 @@ internal static class LithTechClientFxExporter
                 if (Choice("CastVisibleRay") != 0) Limit("visibility ray");
                 if (Choice("BlendMode") > 1) Limit("multiply blending");
                 if (Nonzero("MaxStartOffset")) Limit("start offset");
+                if (type == "Null")
+                {
+                    if (!string.IsNullOrEmpty(Text("AttachName")) || Nonzero("RotateAdd"))
+                        Limit("null attachment or rotation");
+                    elements.Add(new Element(type, source.type, source.duration, "", "", Vector("RotateAdd", [0, 0, 0]),
+                        Vector("Offset", [0, 0, 0]), [0, 0, 1], [], [], [], [], 1, [], props));
+                    continue;
+                }
                 if (type is "ParticleSystem" or "ModelParticleSystem")
                 {
                     if (Choice("CollideModels") != 0) Limit("model collisions");

@@ -116,7 +116,7 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --verify-world-textures
 dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --texture-archives "<REZ目录>" --query "Around_Water;Zforce_Heli" --output "<数据目录>\client-fx.json" --asset-root "Assets/_Project/Art/Maps/Ship/Effects" --texture-output "<贴图目录>"
 ```
 
-导出器读取 FXF 中的模型、精灵、曲线和资源路径，并解码精灵帧。支持 LTBModel、Sprite、粒子、模型粒子、动态光源和镜头光晕的基础数据。JSON 保留方向、尺寸和原始属性，供场景生成器换算。模型粒子支持三轴角速度，无法解析的向量仍记录为限制。世界包的 `world.json` 同时记录 DAT 中引用的特效名称。
+导出器读取 FXF 中的模型、精灵、曲线和资源路径，并解码精灵帧。支持 LTBModel、Sprite、粒子、模型粒子、动态光源、镜头光晕和非显示节点的基础数据。JSON 保留方向、尺寸和原始属性，供场景生成器换算。模型粒子支持三轴角速度，无法解析的向量仍记录为限制。世界包的 `world.json` 同时记录 DAT 中引用的特效名称。
 
 模型粒子按网格保留贴图槽与对应的皮肤资源。导出器读取单一 RenderStyle 的固定功能配置，识别仅使用第一贴图阶段的两种加法混合。其他多阶段配置和无法解析的绑定会记录为限制。
 
