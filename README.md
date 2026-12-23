@@ -104,6 +104,8 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle -
 
 使用 `--verify-world-textures` 对照地图清单中的 DTX 与项目 PNG。输入为 JSON 数组，每项包含 `source`、可选的 `resolvedSource`、`sha256`、`archive` 和相对项目的 `texture`。命令核对源文件哈希及解码后的 BGRA 像素，结果写入 JSON。该检查使用导出器的 DTX 解码器，无法独立验证解码算法。
 
+多个目录含同名 REZ 时，校验按资源路径和记录的 SHA-256 选择对应文件。
+
 附加 `--raw-output "D:\.Temp\world-dtx"` 可按源文件 SHA-256 导出 DTX，供独立解码对照。
 
 SPR 清单项可附带 `frames` 和 `frameRate`。命令会核对 SPR 源哈希、帧率、帧顺序及各帧 PNG。SPR 模式的报告包含 `frameSources`，记录 PNG 对应的源 DTX 哈希。

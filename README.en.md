@@ -95,6 +95,8 @@ World bundle exports, client effect exports, and resource searches accept multip
 
 Use `--verify-world-textures` to compare source DTX files with project PNGs. The JSON manifest is an array of entries containing `source`, optional `resolvedSource`, `sha256`, `archive`, and project-relative `texture`. The command checks source hashes and decoded BGRA pixels and writes a JSON report. It uses the exporter's DTX decoder, so it cannot independently validate the decoder.
 
+When directories contain archives with the same filename, verification selects the resource by path and recorded SHA-256.
+
 Add `--raw-output "D:\.Temp\world-dtx"` to export source DTX files by SHA-256 for independent decoding.
 
 SPR entries can include `frames` and `frameRate`. The command checks the source SPR hash, frame rate, frame order, and each PNG. Sprite reports include `frameSources` mapping PNGs to source DTX hashes.

@@ -51,7 +51,32 @@ internal static class LithTechWorldTextureAudit
         return buffer.ToArray();
     }
 
-    static int RunSprites(Entry[] entries, Dictionary<string, string> archivePaths, string root, string output, string? rawOutput)
+    // Different REZ directories can contain archives with the same filename.
+    // Resolve the resource by its recorded content hash.
+    static byte[] ReadSource(Entry entry, Dictionary<string, string[]> archivePaths,
+        Dictionary<string, (RezArchive archive, Dictionary<string, RezFileNode> files)> cache)
+    {
+        if (!archivePaths.TryGetValue(entry.archive, out var paths))
+            throw new FileNotFoundException("Missing archive: " + entry.archive);
+        string source = entry.resolvedSource ?? entry.source;
+        foreach (string path in paths)
+        {
+            if (!cache.TryGetValue(path, out var indexed))
+            {
+                var archive = new RezArchiveReader().Read(path);
+                var files = Files(archive.Root).ToDictionary(f => f.FullPath.Replace('\\', '/').Trim('/'),
+                    StringComparer.OrdinalIgnoreCase);
+                indexed = (archive, files);
+                cache.Add(path, indexed);
+            }
+            if (!indexed.files.TryGetValue(source, out var file)) continue;
+            byte[] bytes = ReadFile(indexed.archive, file);
+            if (Hash(bytes).Equals(entry.sha256, StringComparison.OrdinalIgnoreCase)) return bytes;
+        }
+        throw new InvalidDataException("Source missing or hash mismatch: " + source);
+    }
+
+    static int RunSprites(Entry[] entries, Dictionary<string, string[]> archivePaths, string root, string output, string? rawOutput)
     {
         var reader = new RezArchiveReader();
         if (rawOutput != null) Directory.CreateDirectory(rawOutput);
@@ -59,19 +84,12 @@ internal static class LithTechWorldTextureAudit
         var sprites = new List<(Entry entry, string[] paths)>();
         foreach (var group in entries.GroupBy(e => e.archive, StringComparer.OrdinalIgnoreCase))
         {
-            if (!archivePaths.TryGetValue(group.Key, out string? archivePath))
-                throw new FileNotFoundException("Missing archive: " + group.Key);
-            var archive = reader.Read(archivePath);
-            var files = Files(archive.Root).ToDictionary(f => f.FullPath.Replace('\\', '/').Trim('/'),
-                StringComparer.OrdinalIgnoreCase);
+            var cache = new Dictionary<string, (RezArchive, Dictionary<string, RezFileNode>)>(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in group)
             {
                 try
                 {
-                    if (!files.TryGetValue(entry.resolvedSource ?? entry.source, out var file))
-                        throw new FileNotFoundException("Source SPR missing");
-                    byte[] bytes = ReadFile(archive, file);
-                    if (Hash(bytes) != entry.sha256) throw new InvalidDataException("Source hash mismatch");
+                    byte[] bytes = ReadSource(entry, archivePaths, cache);
                     if (!LithTechSpriteDecoder.TryDecode(bytes, entry.source, out var sprite, out var error) || sprite == null)
                         throw new InvalidDataException(error ?? "SPR decode failed");
                     if (entry.frames == null || entry.frames.Length != sprite.FrameCount ||
@@ -85,7 +103,7 @@ internal static class LithTechWorldTextureAudit
         var wanted = sprites.SelectMany(s => s.paths).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var frames = new Dictionary<string, (string hash, Pixels pixels)>(StringComparer.OrdinalIgnoreCase);
         var frameErrors = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (string archivePath in archivePaths.Values)
+        foreach (string archivePath in archivePaths.Values.SelectMany(p => p))
         {
             var archive = reader.Read(archivePath);
             foreach (var file in Files(archive.Root))
@@ -142,7 +160,7 @@ internal static class LithTechWorldTextureAudit
         var entries = JsonSerializer.Deserialize<Entry[]>(File.ReadAllText(manifest))
             ?? throw new InvalidDataException("Invalid texture manifest.");
         var archivePaths = RezArchivePaths.Enumerate(archives).GroupBy(Path.GetFileName, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key!, g => g.Single(), StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(g => g.Key!, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
         var failures = new List<Failure>();
         int checkedCount = 0;
         string root = Path.GetFullPath(project).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -150,23 +168,17 @@ internal static class LithTechWorldTextureAudit
             return RunSprites(entries, archivePaths, root, output, rawOutput);
         if (entries.Any(e => e.source.EndsWith(".spr", StringComparison.OrdinalIgnoreCase)))
             throw new InvalidDataException("Audit SPR and DTX entries separately.");
-        var reader = new RezArchiveReader();
         if (rawOutput != null) Directory.CreateDirectory(rawOutput);
         foreach (var group in entries.GroupBy(e => e.archive, StringComparer.OrdinalIgnoreCase))
         {
-            if (!archivePaths.TryGetValue(group.Key, out string? archivePath))
-                throw new FileNotFoundException("Missing archive: " + group.Key);
-            var archive = reader.Read(archivePath);
-            var files = Files(archive.Root).ToDictionary(f => f.FullPath.Replace('\\', '/').Trim('/'),
-                StringComparer.OrdinalIgnoreCase);
+            var cache = new Dictionary<string, (RezArchive, Dictionary<string, RezFileNode>)>(StringComparer.OrdinalIgnoreCase);
             foreach (var resource in group.GroupBy(e => e.resolvedSource ?? e.source, StringComparer.OrdinalIgnoreCase))
             {
                 Pixels? reference = null;
                 string? error = null;
                 try
                 {
-                    if (!files.TryGetValue(resource.Key, out var file)) throw new FileNotFoundException("Source DTX missing");
-                    byte[] bytes = ReadFile(archive, file);
+                    byte[] bytes = ReadSource(resource.First(), archivePaths, cache);
                     string hash = Hash(bytes);
                     if (resource.Any(e => e.sha256 != hash)) throw new InvalidDataException("Source hash mismatch");
                     if (rawOutput != null)
