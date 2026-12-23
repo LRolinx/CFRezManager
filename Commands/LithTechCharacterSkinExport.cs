@@ -8,6 +8,7 @@ namespace CFRezManager;
 
 internal static partial class LithTechObjExportCommand
 {
+    private sealed record CharacterPhysicalTexture(string Physical, string Md5);
     // Export the preview's character skin plans without duplicating model geometry.
     internal static int RunCharacterSkins(string root, string manifest, string output)
     {
@@ -18,6 +19,17 @@ internal static partial class LithTechObjExportCommand
             Directory.CreateDirectory(textures);
             var session = new BatchSession(root, manifest);
             var resolve = LithTechModelTextureConfigIndex.CreatePreviewSlotResolver(session.Root);
+            string supplementalFile = manifest + ".textures.json";
+            var supplemental = File.Exists(supplementalFile)
+                ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<int, string>>>(File.ReadAllText(supplementalFile))
+                    ?? throw new InvalidDataException("Invalid supplemental texture bindings.")
+                : new Dictionary<string, Dictionary<int, string>>();
+            string physicalFile = manifest + ".physical-textures.json";
+            var physicalTextures = File.Exists(physicalFile)
+                ? JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, CharacterPhysicalTexture>>>(
+                    File.ReadAllText(physicalFile), new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                    ?? throw new InvalidDataException("Invalid physical texture selections.")
+                : new Dictionary<string, Dictionary<string, CharacterPhysicalTexture>>();
             using var writer = new StreamWriter(Path.Combine(output, "plans.jsonl"), false, new UTF8Encoding(false))
                 { AutoFlush = true };
             var saved = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
@@ -41,8 +53,24 @@ internal static partial class LithTechObjExportCommand
                     return saved[reference] = null;
                 return saved[reference] = SaveBitmap(bitmap);
             }
-            object ConvertReference(string reference, string modelPhysical)
+            object ConvertReference(string reference, string modelPhysical, string id)
             {
+                string normalized = reference.Replace('\\', '/').ToLowerInvariant();
+                if (physicalTextures.TryGetValue(id, out var selections) && selections.TryGetValue(normalized, out var selected))
+                {
+                    if (!normalized.StartsWith("modeltextures/character/", StringComparison.Ordinal) &&
+                        !normalized.StartsWith("modeltextures/playerview/fview_hand_", StringComparison.Ordinal) &&
+                        !normalized.StartsWith("modeltextures/playerview/fview_arm_", StringComparison.Ordinal))
+                        throw new InvalidDataException("Physical selection is outside character textures.");
+                    string key = selected.Physical + "|" + selected.Md5;
+                    if (!saved.TryGetValue(key, out string? digest))
+                    {
+                        var image = LithTechModelTextureLoader.ResolveCharacterPhysicalCopy(session.Root, reference,
+                            selected.Physical, selected.Md5) ?? throw new InvalidDataException("Physical texture does not match: " + reference);
+                        saved[key] = digest = SaveBitmap(image);
+                    }
+                    return new { source = reference, texture = digest, physicalTexture = selected.Physical };
+                }
                 string? texture = SaveTexture(reference);
                 string? physicalTexture = null;
                 if (texture is null && modelPhysical.Length > 0)
@@ -76,15 +104,26 @@ internal static partial class LithTechObjExportCommand
                     int[] slots = document.Meshes.SelectMany(m => m.TextureSlotIndices ?? []).Distinct().Order().ToArray();
                     string logical = item.ArchiveFile?.FullPath.Replace('\\', '/') ?? model;
                     var plan = resolve(logical, slots, document);
+                    bool inferred = supplemental.TryGetValue(id, out var extra);
+                    if (inferred && (plan.Base.Count != 0 || plan.Skins.Length != 0 || plan.Arms.Length != 0 ||
+                        extra!.Any(p => !slots.Contains(p.Key) ||
+                            !p.Value.Replace('\\', '/').StartsWith("ModelTextures/Character/", StringComparison.OrdinalIgnoreCase) &&
+                            !p.Value.Replace('\\', '/').StartsWith("ModelTextures/PlayerView/ArmModel/", StringComparison.OrdinalIgnoreCase) ||
+                            !p.Value.EndsWith(".dtx", StringComparison.OrdinalIgnoreCase))))
+                        throw new InvalidDataException("Supplemental textures conflict with the native plan or slots.");
+                    var basePaths = plan.Base.ToDictionary(p => p.Key, p => ConvertReference(p.Value, physical, id));
+                    if (inferred)
+                        foreach (var (slot, reference) in extra!)
+                            basePaths[slot] = ConvertReference(reference, physical, id);
                     object[] ConvertSkins(PreviewSkin[] skins) => skins.Select(s => (object)new
                     {
                         s.Label,
-                        paths = s.Paths.ToDictionary(p => p.Key, p => ConvertReference(p.Value, physical))
+                        paths = s.Paths.ToDictionary(p => p.Key, p => ConvertReference(p.Value, physical, id))
                     }).ToArray();
                     var record = new
                     {
                         id, model, plan.IsPalette, plan.NamedArmsOnly, plan.VerifiedForearmSlot,
-                        basePaths = plan.Base.ToDictionary(p => p.Key, p => ConvertReference(p.Value, physical)),
+                        basePaths, textureInference = inferred,
                         skins = ConvertSkins(plan.Skins), arms = ConvertSkins(plan.Arms),
                         meshSlots = document.Meshes.Select(m => new { m.Name, slots = m.TextureSlotIndices }).ToArray(),
                         overrides = plan.MeshSlots

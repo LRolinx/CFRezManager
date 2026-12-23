@@ -227,6 +227,17 @@ internal static class LithTechModelTextureLoader
 
     // Character exports may offer a physical copy from the model's own package.
     // The general resolver continues to reject conflicting logical copies.
+    internal static BitmapSource? ResolveCharacterPhysicalCopy(ExplorerItem root, string path, string physical, string md5)
+    {
+        if (!GlobalTextureIndexCache.TryGetValue(root, out var index) ||
+            !index.FilesBySuffixCandidates.TryGetValue(NormalizeTexturePath(path), out var copies)) return null;
+        var matches = copies.Where(c => c.ArchiveFile is not null &&
+            NormalizeTexturePath(c.ArchiveFile.FullPath).Equals(NormalizeTexturePath(path), StringComparison.OrdinalIgnoreCase) &&
+            c.OutputRelativePath.Replace('\\', '/').Equals(physical.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(c.ArchiveFile.Md5, md5, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return matches.Length == 1 ? TryReadTextureItem(index, matches[0]) as BitmapSource : null;
+    }
+
     internal static (BitmapSource? Image, string? Physical) ResolveCharacterPackageCopy(
         ExplorerItem root, string path, string modelPhysical)
     {
