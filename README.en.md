@@ -95,6 +95,8 @@ Use `--verify-world-textures` to compare source DTX files with project PNGs. The
 
 Add `--raw-output "D:\.Temp\world-dtx"` to export source DTX files by SHA-256 for independent decoding.
 
+SPR entries can include `frames` and `frameRate`. The command checks the source SPR hash, frame rate, frame order, and each PNG. Sprite reports include `frameSources` mapping PNGs to source DTX hashes.
+
 ~~~powershell
 dotnet run --project .\CFRezManager.csproj -c Release -- --verify-world-textures --texture-archives "<REZ directory>" --manifest "D:\.Temp\textures.json" --project "<Unity project directory>" --output "D:\.Temp\texture-audit.json"
 ~~~

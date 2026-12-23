@@ -104,6 +104,8 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle -
 
 附加 `--raw-output "D:\.Temp\world-dtx"` 可按源文件 SHA-256 导出 DTX，供独立解码对照。
 
+SPR 清单项可附带 `frames` 和 `frameRate`。命令会核对 SPR 源哈希、帧率、帧顺序及各帧 PNG。SPR 模式的报告包含 `frameSources`，记录 PNG 对应的源 DTX 哈希。
+
 ~~~powershell
 dotnet run --project .\CFRezManager.csproj -c Release -- --verify-world-textures --texture-archives "<REZ目录>" --manifest "D:\.Temp\textures.json" --project "<Unity项目目录>" --output "D:\.Temp\texture-audit.json"
 ~~~
