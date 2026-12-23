@@ -196,7 +196,7 @@ internal static partial class LithTechObjExportCommand
         private readonly Dictionary<string, Dictionary<string, string>>? childBindings;
         internal sealed record ChildDeclaration(string Physical, string Md5, string Evidence, bool Alternative = false,
             bool ByIndex = false, string? RetargetTargetPrefix = null, string? RetargetSourcePrefix = null,
-            bool ReferenceAlias = false);
+            bool ReferenceAlias = false, bool RetargetIdentity = false);
         private readonly Dictionary<string, Dictionary<string, ChildDeclaration>>? childDeclarations;
         internal bool HasBindings => bindings is not null;
 
@@ -445,8 +445,10 @@ internal static partial class LithTechObjExportCommand
                     if (declaration is not null) throw new InvalidDataException("Declared child could not be decoded: " + reference);
                     continue;
                 }
-                bool retarget = declaration?.RetargetTargetPrefix is not null || declaration?.RetargetSourcePrefix is not null;
-                if (retarget && declaration!.ByIndex) throw new InvalidDataException("Conflicting child mapping modes: " + reference);
+                bool namedRetarget = declaration?.RetargetTargetPrefix is not null || declaration?.RetargetSourcePrefix is not null;
+                bool retarget = namedRetarget || declaration?.RetargetIdentity == true;
+                if (retarget && declaration!.ByIndex || namedRetarget && declaration!.RetargetIdentity)
+                    throw new InvalidDataException("Conflicting child mapping modes: " + reference);
                 if (declaration is not null)
                 {
                     static string Package(string path) => string.Join("/", path.Replace('\\', '/').Split('/').Take(2));
@@ -461,7 +463,7 @@ internal static partial class LithTechObjExportCommand
                 }
                 if (retarget)
                     motion = LithTechAnimation.RetargetNamedChild(document, motion, i + 1,
-                        declaration!.RetargetTargetPrefix ?? "", declaration.RetargetSourcePrefix ?? "");
+                        declaration!.RetargetTargetPrefix ?? "", declaration.RetargetSourcePrefix ?? "", declaration.RetargetIdentity);
                 bool matches = declaration?.ByIndex == true
                     ? LithTechAnimation.MatchesIndexedChild(document, motion, i + 1)
                     : LithTechAnimation.MatchesChild(document, motion, i + 1);

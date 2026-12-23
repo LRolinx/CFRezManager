@@ -6,15 +6,15 @@ namespace CFRezManager;
 public sealed partial class LithTechAnimation
 {
     internal static LithTechModelDocument RetargetNamedChild(LithTechModelDocument model,
-        LithTechModelDocument motion, int child, string targetPrefix, string sourcePrefix)
+        LithTechModelDocument motion, int child, string targetPrefix, string sourcePrefix, bool identity = false)
     {
         var target = model.NativeSkeleton ?? throw new InvalidDataException("Missing target skeleton.");
         var source = motion.NativeSkeleton ?? throw new InvalidDataException("Missing source skeleton.");
-        if (string.IsNullOrWhiteSpace(targetPrefix) || string.IsNullOrWhiteSpace(sourcePrefix))
+        if (!identity && (string.IsNullOrWhiteSpace(targetPrefix) || string.IsNullOrWhiteSpace(sourcePrefix)))
             throw new InvalidDataException("Retarget prefixes are required.");
-        string TranslateName(string name) => name.Equals(targetPrefix, StringComparison.OrdinalIgnoreCase) ||
+        string TranslateName(string name) => !identity && (name.Equals(targetPrefix, StringComparison.OrdinalIgnoreCase) ||
             name.StartsWith(targetPrefix + " ", StringComparison.OrdinalIgnoreCase)
-            ? sourcePrefix + name[targetPrefix.Length..] : name;
+            ) ? sourcePrefix + name[targetPrefix.Length..] : name;
         var byName = source.GroupBy(n => n.Name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
         var indices = new int[target.Count];
@@ -99,6 +99,6 @@ public sealed partial class LithTechAnimation
                 { Translation = clip.Translation };
         }).ToArray();
         return motion with { NativeSkeleton = target, NativeAnimations = clips,
-            NativeMotionTransformKey = "rest-retarget-v1:" + targetPrefix + ":" + sourcePrefix };
+            NativeMotionTransformKey = identity ? "rest-retarget-identity-v1" : "rest-retarget-v1:" + targetPrefix + ":" + sourcePrefix };
     }
 }
