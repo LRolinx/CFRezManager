@@ -134,7 +134,7 @@ internal static class LithTechClientFxExporter
         {
             string type = e.type.Split(';')[0];
             string facing = e.properties.FirstOrDefault(p => p.name == "Facing") is { } f ? Value(f).Split(',')[0] : "";
-            return type is "ParticleSystem" or "ModelParticleSystem" or "FlareSpriteFX" or "DynaLight" or "Null" ||
+            return type is "ParticleSystem" or "ModelParticleSystem" or "FlareSpriteFX" or "DynaLight" or "Null" or "CamJitter" ||
                 (type == "Sprite" && facing is "0" or "1" or "2") ||
                 (type == "LTBModel" && facing is "0" or "1" or "2");
         }
@@ -271,7 +271,7 @@ internal static class LithTechClientFxExporter
                     return skin != null && frameAssets.ContainsKey(skin) ? (1, [skin]) : null;
                 }
                 (float fps, string[] frames) animation;
-                if (type == "DynaLight") animation = (1, []);
+                if (type is "DynaLight" or "CamJitter") animation = (1, []);
                 else if (modelType && Enumerable.Range(0, 5).Select(ModelAnimation).FirstOrDefault(a => a.HasValue) is { } modelAnimation)
                     animation = modelAnimation;
                 else if (sprite != null && sprites.TryGetValue(sprite, out var animated) && animated.frames.All(frameAssets.ContainsKey))

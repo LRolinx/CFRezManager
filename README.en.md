@@ -111,7 +111,7 @@ Use `--extract-rez-resource --archive "<archive.rez>" --resource "<full path>" -
 dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --texture-archives "<REZ directory>" --query "Around_Water;Zforce_Heli" --output "<data directory>\client-fx.json" --asset-root "Assets/_Project/Art/Maps/Ship/Effects" --texture-output "<texture directory>"
 ```
 
-The exporter reads FXF models, sprites, curves and resource references and decodes sprite frames. It exports basic LTBModel, Sprite, particle, model particle, dynamic light and lens flare data. JSON includes direction, dimensions and source properties for scene conversion. Model particles retain three-axis angular velocity, with invalid vectors reported as limitations. World bundles list DAT effect references in `world.json`.
+The exporter reads FXF models, sprites, curves and resource references and decodes sprite frames. It exports basic LTBModel, Sprite, particle, model particle, dynamic light, lens flare, camera jitter and nonvisual node data. JSON includes direction, dimensions and source properties for scene conversion. Model particles retain three-axis angular velocity, with invalid vectors reported as limitations. World bundles list DAT effect references in `world.json`.
 
 Compressed FXF files are decoded on read. Source hashes still describe the original bytes. Use `--export-client-fx-batch --texture-archives "<REZ directory>" --manifest "<batch.json>"` to reuse one decoded catalog. Each manifest entry supplies `query`, `output`, `assetRoot` and `textureOutput`. World texture candidates can be supplied with `--world-texture-aliases`, including their SHA-256 and evidence. Native paths take precedence.
 
