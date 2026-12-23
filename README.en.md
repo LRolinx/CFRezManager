@@ -111,6 +111,8 @@ The exporter reads FXF models, sprites, curves and resource references and decod
 
 Model particles retain per-mesh texture slots and skin resources. Multiple texture stages and unresolved bindings are reported as limitations.
 
+Use `--resource-aliases <JSON>` to supply sources for missing DTX or SPR files. Each entry in `aliases` contains `requested`, `source`, `sha256` and `evidence`. Original paths take priority. The exporter checks the source hash, records substitutions in `resourceAliases` and marks affected effects incomplete.
+
 Missing or unsupported effects fail by default. Use `--allow-missing` to export available elements. `missingEffects` lists incomplete effects and `missingResources` lists missing paths. Each effect includes `complete` and `limitations` fields, while `unsupported` retains source elements and properties. To inspect definitions separately
 
 ```powershell

@@ -68,7 +68,8 @@ internal static class LithTechWorldBundleCommand
             if (args.Contains("--export-client-fx", StringComparer.OrdinalIgnoreCase))
                 return LithTechClientFxExporter.Export(Option("--texture-archives"), Option("--query"),
                     Option("--output"), Option("--asset-root"), Option("--texture-output"),
-                    args.Contains("--allow-missing", StringComparer.OrdinalIgnoreCase));
+                    args.Contains("--allow-missing", StringComparer.OrdinalIgnoreCase),
+                    args.Contains("--resource-aliases", StringComparer.OrdinalIgnoreCase) ? Option("--resource-aliases") : null);
             if (args.Contains("--extract-rez-resource", StringComparer.OrdinalIgnoreCase))
             {
                 var extractArchive = new RezArchiveReader().Read(Path.GetFullPath(Option("--archive")));

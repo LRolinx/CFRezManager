@@ -18,6 +18,8 @@ internal static class LithTechClientFxExporter
     private sealed record Effect(string name, Element[] elements, bool complete, string[] limitations);
     private sealed record SourceElement(string type, string name, float duration, Property[] properties);
     private sealed record CatalogGroup(string name, float duration, int elementCount);
+    private sealed record ResourceAlias(string requested, string source, string sha256, string evidence);
+    private sealed record AliasManifest(ResourceAlias[] aliases);
     private static readonly int[] Sizes = [128, 4, 4, 128, 12, 16, 8, 128];
 
     public static int List(string directory, string output)
@@ -47,7 +49,8 @@ internal static class LithTechClientFxExporter
         return 0;
     }
 
-    public static int Export(string directory, string query, string output, string assetRoot, string textureOutput, bool allowMissing = false)
+    public static int Export(string directory, string query, string output, string assetRoot, string textureOutput,
+        bool allowMissing = false, string? aliasFile = null)
     {
         if (!assetRoot.StartsWith("Assets/", StringComparison.Ordinal) || assetRoot.Replace('\\', '/').Split('/').Contains(".."))
             throw new ArgumentException("Invalid Unity asset root.");
@@ -58,6 +61,41 @@ internal static class LithTechClientFxExporter
         string outputPath = Path.GetFullPath(output);
         string textureDir = Path.GetFullPath(textureOutput);
         var resolver = new Resolver(directory);
+        var aliases = new Dictionary<string, ResourceAlias>(StringComparer.OrdinalIgnoreCase);
+        if (aliasFile != null)
+        {
+            var manifest = JsonSerializer.Deserialize<AliasManifest>(File.ReadAllText(aliasFile))
+                ?? throw new InvalidDataException("Invalid resource alias manifest.");
+            static bool ValidPath(string p) => !string.IsNullOrWhiteSpace(p) && !p.Contains('\\') &&
+                !p.StartsWith('/') && !p.Contains(':') && p.Split('/').All(s => s.Length > 0 && s != "." && s != "..");
+            foreach (var alias in manifest.aliases ?? throw new InvalidDataException("Missing aliases."))
+            {
+                if (!ValidPath(alias.requested) || !ValidPath(alias.source) ||
+                    !new[] { ".DTX", ".SPR" }.Contains(Path.GetExtension(alias.requested), StringComparer.OrdinalIgnoreCase) ||
+                    !Path.GetExtension(alias.requested).Equals(Path.GetExtension(alias.source), StringComparison.OrdinalIgnoreCase) ||
+                    alias.sha256?.Length != 64 || !alias.sha256.All(Uri.IsHexDigit) ||
+                    string.IsNullOrWhiteSpace(alias.evidence) || !aliases.TryAdd(alias.requested, alias))
+                    throw new InvalidDataException("Invalid or duplicate resource alias: " + alias.requested);
+            }
+        }
+        var usedAliases = new Dictionary<string, ResourceAlias>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, byte[]> ReadResources(IEnumerable<string> paths)
+        {
+            string[] requested = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var found = resolver.Read(requested, allowMissing: true);
+            var substitutions = requested.Where(p => !found.ContainsKey(p) && aliases.ContainsKey(p))
+                .Select(p => aliases[p]).ToArray();
+            var sources = resolver.Read(substitutions.Select(a => a.source), allowMissing: true);
+            foreach (var alias in substitutions)
+            {
+                if (!sources.TryGetValue(alias.source, out var bytes) ||
+                    !Convert.ToHexString(SHA256.HashData(bytes)).Equals(alias.sha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("Resource alias source missing or changed: " + alias.source);
+                found.Add(alias.requested, bytes);
+                usedAliases[alias.requested] = alias;
+            }
+            return found;
+        }
         byte[] fxf = resolver.Read(["ClientFX/CLIENTFX.FXF"])["ClientFX/CLIENTFX.FXF"];
         var sources = ReadEffects(fxf, names);
         static bool Supported(SourceElement e)
@@ -89,7 +127,7 @@ internal static class LithTechClientFxExporter
             .Where(p => p.type == 7 && (p.name == "Model" || p.name == "Sprite" || p.name == "Texture" || p.name == "RenderStyle0" ||
                 Enumerable.Range(0, 5).Any(i => p.name == "SpriteSkin" + i || p.name == "Skin" + i)))
             .Select(p => Reference(Value(p))).Where(p => p != null).Cast<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var assets = resolver.Read(references, allowMissing: true);
+        var assets = ReadResources(references);
         var sprites = new Dictionary<string, (float fps, string[] frames)>(StringComparer.OrdinalIgnoreCase);
         foreach (string reference in references.Where(p => p.EndsWith(".SPR", StringComparison.OrdinalIgnoreCase) && assets.ContainsKey(p)))
         {
@@ -111,7 +149,7 @@ internal static class LithTechClientFxExporter
         var framePaths = sprites.Values.SelectMany(s => s.frames)
             .Concat(references.Where(p => p.EndsWith(".DTX", StringComparison.OrdinalIgnoreCase)))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var textures = resolver.Read(framePaths, allowMissing: true);
+        var textures = ReadResources(framePaths);
         var frameAssets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var frameSizes = new Dictionary<string, (int width, int height)>(StringComparer.OrdinalIgnoreCase);
         Directory.CreateDirectory(textureDir);
@@ -149,6 +187,9 @@ internal static class LithTechClientFxExporter
                 bool Nonzero(string key) => P(key) is { } p && p.type is 2 or 4 &&
                     Floats(Convert.FromBase64String(p.data)).Any(v => float.IsFinite(v) && v != 0);
                 void Limit(string reason) { complete = false; limitations.Add(type + ": " + reason); }
+                if (props.Where(p => p.type == 7).Select(p => Reference(Value(p))).Where(p => p != null).Any(p =>
+                    usedAliases.ContainsKey(p!) || (sprites.TryGetValue(p!, out var s) && s.frames.Any(usedAliases.ContainsKey))))
+                    Limit("inferred resource alias");
                 if (Choice("Refraction_OnOff") != 0) Limit("refraction");
                 if (Choice("CastVisibleRay") != 0) Limit("visibility ray");
                 if (Choice("BlendMode") > 1) Limit("multiply blending");
@@ -256,10 +297,13 @@ internal static class LithTechClientFxExporter
             throw new InvalidDataException("Missing or unsupported client effects: " + string.Join(", ", missing));
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
         static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        var resources = assets.Concat(textures).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
+        var resources = assets.Concat(textures).GroupBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
+            .Select(group => group.First()).OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
             .Select(p => new { path = p.Key, sha256 = Hash(p.Value) }).ToArray();
         Write(Path.GetFullPath(output), JsonSerializer.SerializeToUtf8Bytes(new {
-            source = "ClientFX/CLIENTFX.FXF", sourceSha256 = Hash(fxf), resources, effects, missingEffects = missing, unsupported,
+            source = "ClientFX/CLIENTFX.FXF", sourceSha256 = Hash(fxf), resources,
+            resourceAliases = usedAliases.Values.OrderBy(a => a.requested, StringComparer.OrdinalIgnoreCase).ToArray(),
+            effects, missingEffects = missing, unsupported,
             missingResources = references.Concat(framePaths).Where(p => !assets.ContainsKey(p) && !textures.ContainsKey(p))
                 .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(p => p).ToArray()
         }, new JsonSerializerOptions { WriteIndented = true }));
