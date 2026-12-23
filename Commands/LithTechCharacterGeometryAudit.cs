@@ -26,15 +26,17 @@ internal static partial class LithTechObjExportCommand
                     var item = session.Find(physical.Length > 0 ? physical : model).Single();
                     if (!TryLoadModelDocument(item, out var doc, out var error, true) || doc is null)
                         throw new InvalidDataException(error ?? "Decode failed.");
-                    using var bytes = new MemoryStream();
-                    using (var writer = new BinaryWriter(bytes, Encoding.UTF8, leaveOpen: true))
+                    string Fingerprint(bool includePositions)
                     {
+                        using var bytes = new MemoryStream();
+                        using var writer = new BinaryWriter(bytes, Encoding.UTF8, leaveOpen: true);
                         void Number(double value) => writer.Write(value == 0 ? 0d : value);
                         writer.Write(doc.Meshes.Count);
                         foreach (var mesh in doc.Meshes)
                         {
                             writer.Write(mesh.Vertices.Count);
-                            foreach (var v in mesh.Vertices) { Number(v.X); Number(v.Y); Number(v.Z); }
+                            if (includePositions)
+                                foreach (var v in mesh.Vertices) { Number(v.X); Number(v.Y); Number(v.Z); }
                             writer.Write(mesh.TriangleIndices.Count);
                             foreach (int i in mesh.TriangleIndices) writer.Write(i);
                             for (int set = 0; set < 4; set++)
@@ -48,10 +50,13 @@ internal static partial class LithTechObjExportCommand
                             writer.Write(slots?.Count ?? -1);
                             if (slots is not null) foreach (int slot in slots) writer.Write(slot);
                         }
+                        writer.Flush();
+                        return Convert.ToHexString(SHA256.HashData(bytes.GetBuffer().AsSpan(0, checked((int)bytes.Length))))
+                            .ToLowerInvariant();
                     }
-                    string hash = Convert.ToHexString(SHA256.HashData(bytes.GetBuffer().AsSpan(0, checked((int)bytes.Length))))
-                        .ToLowerInvariant();
-                    outputFile.WriteLine(JsonSerializer.Serialize(new { id, hash,
+                    string hash = Fingerprint(true);
+                    string topologyHash = Fingerprint(false);
+                    outputFile.WriteLine(JsonSerializer.Serialize(new { id, hash, topologyHash,
                         meshes = doc.Meshes.Select(m => new { m.Name, slots = m.TextureSlotIndices }) }));
                 }
                 catch (Exception ex) { outputFile.WriteLine(JsonSerializer.Serialize(new { id, error = ex.Message })); }

@@ -27,6 +27,6 @@ dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --character-skin-export 
 
 角色动画候选可用 `--character-motion-audit <游戏目录> <清单.tsv> <结果.jsonl> [候选游戏目录]` 检查。清单列为 `id`、`model`、`physical`、`reference`。检查同名角色资源的骨骼层级、绑定矩阵和动画名称。可指定另一套安装查找候选。批量清单旁的 `child-bindings.json` 可指定经过检查的子资源，导出时会再次验证绑定骨骼。
 
-角色几何可用 `--character-geometry-audit <游戏目录> <清单.tsv> <结果.jsonl>` 生成指纹。清单列为 `id`、`model`、`physical`。指纹包含网格顺序、顶点、三角形、UV 数据及贴图槽顺序，错误逐项记录。相同指纹可提供皮肤候选，实际映射仍需核对。
+角色几何可用 `--character-geometry-audit <游戏目录> <清单.tsv> <结果.jsonl>` 生成指纹。清单列为 `id`、`model`、`physical`。几何指纹包含网格顺序、顶点、三角形、UV 数据及贴图槽顺序。拓扑指纹忽略顶点位置。错误逐项记录。相同指纹可提供皮肤候选，实际映射仍需核对。
 
 REA 已检查 WeGame 版 `Object_x64.dll` 的 PE 导出表。完整导出表只有 `IsDebugMode`、`ObjectDLLSetup` 和 `SetMasterDatabase`，未发现具名角色动画导出。证据保存在 `docs/evidence/wegame-object-exports.json`，文件 SHA-256 为 `48f846744d1161989e1c5a6d2690c24120002c7609ce3e3fdf1a3580f1251dec`。导出表无法说明内部动画实现。当前角色重建仍依赖资源格式解析和绑定检查。
