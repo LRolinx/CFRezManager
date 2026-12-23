@@ -32,3 +32,7 @@ dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --character-skin-export 
 角色皮肤导出遇到同一逻辑路径的不同贴图版本时，会检查模型所在 `rez/RF` 和 `rez` 资源组。组内版本唯一时导出候选，并在 `physicalTexture` 中记录物理路径。此选择仅用于角色皮肤，仍需核对外观。通用贴图解析继续保留冲突状态。
 
 REA 已检查 WeGame 版 `Object_x64.dll` 的 PE 导出表。完整导出表只有 `IsDebugMode`、`ObjectDLLSetup` 和 `SetMasterDatabase`，未发现具名角色动画导出。证据保存在 `docs/evidence/wegame-object-exports.json`，文件 SHA-256 为 `48f846744d1161989e1c5a6d2690c24120002c7609ce3e3fdf1a3580f1251dec`。导出表无法说明内部动画实现。当前角色重建仍依赖资源格式解析和绑定检查。
+
+旧版导出表与 WeGame 版相同。REA 证据摘要保存在 `docs/evidence/legacy-object-exports.json`，对象 SHA-256 为 `a26c4bbdcfd6c71c7aa4ad653aad6e0bb81a59af930b1a26474486e3af7a9643`。摘要保留原始证据 ID。
+
+批量清单旁可提供 `child-declarations.json`。每项包含 `physical`、`md5`、`evidence` 和可选的 `alternative`。导出会检查子模型名称、文件哈希、骨骼层级、标志和动画名称。同资源包关联还会检查 `rez/RF` 路径。跨包候选需显式设为 `alternative`，由项目保留为可选择的版本。

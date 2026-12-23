@@ -194,6 +194,8 @@ internal static partial class LithTechObjExportCommand
         private readonly Dictionary<string, Dictionary<string, Dictionary<int, string>>>? bindings;
         private readonly Dictionary<string, Dictionary<string, Dictionary<int, string>>>? inferredBindings;
         private readonly Dictionary<string, Dictionary<string, string>>? childBindings;
+        internal sealed record ChildDeclaration(string Physical, string Md5, string Evidence, bool Alternative = false);
+        private readonly Dictionary<string, Dictionary<string, ChildDeclaration>>? childDeclarations;
         internal bool HasBindings => bindings is not null;
 
         internal BatchSession(string directory, string manifest, bool loadTextures = true)
@@ -203,6 +205,11 @@ internal static partial class LithTechObjExportCommand
             if (File.Exists(childFile))
                 childBindings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(
                     File.ReadAllText(childFile)) ?? throw new InvalidDataException("Invalid child bindings");
+            string declarationsFile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(manifest))!, "child-declarations.json");
+            if (File.Exists(declarationsFile))
+                childDeclarations = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, ChildDeclaration>>>(
+                    File.ReadAllText(declarationsFile), new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })
+                    ?? throw new InvalidDataException("Invalid child declarations");
             if (File.Exists(bindingFile))
                 bindings = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, Dictionary<int, string>>>>(
                     File.ReadAllText(bindingFile)) ?? throw new InvalidDataException("Invalid batch bindings");
@@ -284,6 +291,10 @@ internal static partial class LithTechObjExportCommand
         internal string? ChildOverride(string id, string reference) =>
             childBindings is not null && childBindings.TryGetValue(id, out var children) &&
             children.TryGetValue(reference, out var path) ? path : null;
+
+        internal ChildDeclaration? Declaration(string id, string reference) =>
+            childDeclarations is not null && childDeclarations.TryGetValue(id, out var children) &&
+            children.TryGetValue(reference, out var declaration) ? declaration : null;
 
         internal ExplorerItem? FindChild(ExplorerItem parent, string reference)
         {
@@ -420,13 +431,27 @@ internal static partial class LithTechObjExportCommand
             {
                 string reference = document.NativeChildModels[i];
                 string? childOverride = session.ChildOverride(id, reference);
-                var child = childOverride is null ? session.FindChild(item, reference) : session.Find(childOverride).Single();
+                var declaration = session.Declaration(id, reference);
+                if (childOverride is not null && declaration is not null)
+                    throw new InvalidDataException("Duplicate child selection: " + reference);
+                string? selected = childOverride ?? declaration?.Physical;
+                var child = selected is null ? session.FindChild(item, reference) : session.Find(selected).Single();
                 if (child is null || !TryLoadModelDocument(child, out var motion, out _, true) ||
                     motion?.NativeSkeleton is not { Count: > 1 } || motion.NativeChildModels.Count != 0 ||
                     motion.NativeAnimations.Count == 0 || !LithTechAnimation.MatchesChild(document, motion, i + 1)) continue;
-                if (childOverride is not null)
+                if (declaration is not null)
                 {
-                    if (!LithTechAnimation.SameBindSkeleton(document, motion))
+                    static string Package(string path) => string.Join("/", path.Replace('\\', '/').Split('/').Take(2));
+                    if (!document.NativeSkeleton!.Zip(motion.NativeSkeleton).All(p => p.First.Flags == p.Second.Flags) ||
+                        !string.Equals(Path.GetFileName(reference.Replace('\\', '/')), child.Name, StringComparison.OrdinalIgnoreCase) ||
+                        (!declaration.Alternative && !Package(GetObjSourceResourcePath(item)).Equals(Package(GetObjSourceResourcePath(child)), StringComparison.OrdinalIgnoreCase)) ||
+                        !string.Equals(child.ArchiveFile?.Md5, declaration.Md5, StringComparison.OrdinalIgnoreCase) ||
+                        string.IsNullOrWhiteSpace(declaration.Evidence))
+                        throw new InvalidDataException("Declared child failed source or skeleton checks: " + reference);
+                }
+                if (selected is not null)
+                {
+                    if (declaration is null && !LithTechAnimation.SameBindSkeleton(document, motion))
                         throw new InvalidDataException("Child override has a different bind skeleton: " + reference);
                     resolvedChildren[i + 1] = ResourcePath(child);
                 }

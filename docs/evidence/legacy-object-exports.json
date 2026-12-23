@@ -1,0 +1,57 @@
+{
+  "evidence_id": "ev_a6f2d70923006b76c0a2d497516ff1ba414949ba7b743afc64b1f11e8708e9a3",
+  "operation": "inspect_native_exports",
+  "provider": {
+    "id": "rea-native-exports",
+    "name": "REA PE/ELF export table reader",
+    "version": "1"
+  },
+  "normalized_result": {
+    "architecture": "amd64",
+    "artifact": {
+      "bytes": 28567552,
+      "path": "F:/Game/CF3.0_217.5.4/x64/Object_x64.dll",
+      "sha256": "a26c4bbdcfd6c71c7aa4ad653aad6e0bb81a59af930b1a26474486e3af7a9643"
+    },
+    "bits": 64,
+    "coverage": {
+      "examined_entries": 3,
+      "exports": 3,
+      "reason": null,
+      "status": "complete"
+    },
+    "export_directory": {
+      "dll_name": "Object_x64.dll",
+      "ordinal_base": 1,
+      "rva": 24832592,
+      "size": 132,
+      "timestamp": 4294967295
+    },
+    "exports": [
+      {
+        "address": "0x18002a280",
+        "forwarder": null,
+        "name": "IsDebugMode",
+        "ordinal": 1
+      },
+      {
+        "address": "0x180735c70",
+        "forwarder": null,
+        "name": "ObjectDLLSetup",
+        "ordinal": 2
+      },
+      {
+        "address": "0x180738a20",
+        "forwarder": null,
+        "name": "SetMasterDatabase",
+        "ordinal": 3
+      }
+    ],
+    "format": "pe",
+    "issues": [],
+    "limitations": [
+      "Rows reproduce the PE export directory; they do not establish that an export is reachable, safe to call or loaded at runtime.",
+      "Forwarded exports resolve in another DLL, which is not opened; ordinal-only exports have no name in this image."
+    ]
+  }
+}
