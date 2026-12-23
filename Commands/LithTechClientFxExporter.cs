@@ -20,6 +20,7 @@ internal static class LithTechClientFxExporter
     private sealed record CatalogGroup(string name, float duration, int elementCount);
     private sealed record ResourceAlias(string requested, string source, string sha256, string evidence);
     private sealed record AliasManifest(ResourceAlias[] aliases);
+    private sealed record BatchEntry(string query, string output, string assetRoot, string textureOutput);
     private static readonly int[] Sizes = [128, 4, 4, 128, 12, 16, 8, 128];
 
     public static int List(string directory, string output)
@@ -50,7 +51,37 @@ internal static class LithTechClientFxExporter
     }
 
     public static int Export(string directory, string query, string output, string assetRoot, string textureOutput,
-        bool allowMissing = false, string? aliasFile = null)
+        bool allowMissing = false, string? aliasFile = null) =>
+        ExportCore(directory, query, output, assetRoot, textureOutput, allowMissing, aliasFile, null, null);
+
+    public static int ExportBatch(string directory, string manifest)
+    {
+        var entries = JsonSerializer.Deserialize<BatchEntry[]>(File.ReadAllText(manifest))
+            ?? throw new InvalidDataException("Invalid FX batch manifest.");
+        static string[] Names(string query) => query.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var names = entries.SelectMany(e => Names(e.query)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        byte[] fxf = new Resolver(directory).Read(["ClientFX/CLIENTFX.FXF"])["ClientFX/CLIENTFX.FXF"];
+        var definitions = ReadEffects(fxf, names);
+        int failures = 0;
+        foreach (var entry in entries)
+        {
+            try
+            {
+                ExportCore(directory, entry.query, entry.output, entry.assetRoot, entry.textureOutput,
+                    true, null, fxf, definitions);
+                Console.WriteLine("Exported " + entry.output);
+            }
+            catch (Exception ex)
+            {
+                failures++;
+                Console.Error.WriteLine(entry.output + ": " + ex.Message);
+            }
+        }
+        return failures == 0 ? 0 : 2;
+    }
+
+    private static int ExportCore(string directory, string query, string output, string assetRoot, string textureOutput,
+        bool allowMissing, string? aliasFile, byte[]? sourceFxf, Dictionary<string, SourceElement[]>? definitions)
     {
         if (!assetRoot.StartsWith("Assets/", StringComparison.Ordinal) || assetRoot.Replace('\\', '/').Split('/').Contains(".."))
             throw new ArgumentException("Invalid Unity asset root.");
@@ -96,8 +127,9 @@ internal static class LithTechClientFxExporter
             }
             return found;
         }
-        byte[] fxf = resolver.Read(["ClientFX/CLIENTFX.FXF"])["ClientFX/CLIENTFX.FXF"];
-        var sources = ReadEffects(fxf, names);
+        byte[] fxf = sourceFxf ?? resolver.Read(["ClientFX/CLIENTFX.FXF"])["ClientFX/CLIENTFX.FXF"];
+        var sources = definitions == null ? ReadEffects(fxf, names) :
+            names.Where(definitions.ContainsKey).ToDictionary(n => n, n => definitions[n], StringComparer.OrdinalIgnoreCase);
         static bool Supported(SourceElement e)
         {
             string type = e.type.Split(';')[0];
@@ -345,6 +377,8 @@ internal static class LithTechClientFxExporter
 
     private static Dictionary<string, SourceElement[]> ReadEffects(byte[] data, string[] names, List<CatalogGroup>? catalog = null)
     {
+        data = LzmaAloneDecoder.TryPrepareData(data, 512L * 1024 * 1024)
+            ?? throw new InvalidDataException("Client FX data decompression failed.");
         var wanted = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
         var result = new Dictionary<string, SourceElement[]>(StringComparer.OrdinalIgnoreCase);
         using var r = new BinaryReader(new MemoryStream(data), Encoding.ASCII);

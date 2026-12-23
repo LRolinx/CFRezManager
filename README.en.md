@@ -111,6 +111,8 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --te
 
 The exporter reads FXF models, sprites, curves and resource references and decodes sprite frames. It exports basic LTBModel, Sprite, particle, model particle, dynamic light and lens flare data. JSON includes direction, dimensions and source properties for scene conversion. Model particles retain three-axis angular velocity, with invalid vectors reported as limitations. World bundles list DAT effect references in `world.json`.
 
+Compressed FXF files are decoded on read. Source hashes still describe the original bytes. Use `--export-client-fx-batch --texture-archives "<REZ directory>" --manifest "<batch.json>"` to reuse one decoded catalog. Each manifest entry supplies `query`, `output`, `assetRoot` and `textureOutput`. World texture candidates can be supplied with `--world-texture-aliases`, including their SHA-256 and evidence. Native paths take precedence.
+
 Model particles retain per-mesh texture slots and skin resources. Multiple texture stages and unresolved bindings are reported as limitations.
 
 Use `--resource-aliases <JSON>` to supply sources for missing DTX or SPR files. Each entry in `aliases` contains `requested`, `source`, `sha256` and `evidence`. Original paths take priority. The exporter checks the source hash, records substitutions in `resourceAliases` and marks affected effects incomplete.

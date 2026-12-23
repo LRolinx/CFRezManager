@@ -15,7 +15,10 @@ internal static class LithTechWorldBundleCommand
 {
     private sealed record Entry(string name, string source, string texture, string template, string sha256, string archive,
         int alphaRef, string[]? frames = null, int frameRate = 0,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? resolvedSource = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? resolvedSource = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? inferredEvidence = null);
+    private sealed record TextureAlias(string requested, string source, string sha256, string evidence);
+    private sealed record TextureAliases(TextureAlias[] aliases);
 
     private static int ReadAlphaRef(byte[] bytes)
     {
@@ -40,7 +43,8 @@ internal static class LithTechWorldBundleCommand
         args.Contains("--list-client-fx", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--search-rez-resource", StringComparer.OrdinalIgnoreCase) ||
         args.Contains("--extract-rez-resource", StringComparer.OrdinalIgnoreCase) ||
-        args.Contains("--export-client-fx", StringComparer.OrdinalIgnoreCase);
+        args.Contains("--export-client-fx", StringComparer.OrdinalIgnoreCase) ||
+        args.Contains("--export-client-fx-batch", StringComparer.OrdinalIgnoreCase);
 
     public static int Run(string[] args)
     {
@@ -65,6 +69,8 @@ internal static class LithTechWorldBundleCommand
                 return LithTechClientFxExporter.Inspect(Option("--texture-archives"), Option("--query"), Option("--output"));
             if (args.Contains("--list-client-fx", StringComparer.OrdinalIgnoreCase))
                 return LithTechClientFxExporter.List(Option("--texture-archives"), Option("--output"));
+            if (args.Contains("--export-client-fx-batch", StringComparer.OrdinalIgnoreCase))
+                return LithTechClientFxExporter.ExportBatch(Option("--texture-archives"), Option("--manifest"));
             if (args.Contains("--export-client-fx", StringComparer.OrdinalIgnoreCase))
                 return LithTechClientFxExporter.Export(Option("--texture-archives"), Option("--query"),
                     Option("--output"), Option("--asset-root"), Option("--texture-output"),
@@ -143,6 +149,24 @@ internal static class LithTechWorldBundleCommand
                 ?? throw new InvalidDataException("World decompression failed.");
             var paths = ReadTexturePaths(data, out var surfaceEffects);
             var wanted = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+            var explicitAliases = new Dictionary<string, TextureAlias>(StringComparer.OrdinalIgnoreCase);
+            if (args.Contains("--world-texture-aliases", StringComparer.OrdinalIgnoreCase))
+            {
+                var manifest = JsonSerializer.Deserialize<TextureAliases>(File.ReadAllText(Option("--world-texture-aliases")))
+                    ?? throw new InvalidDataException("Invalid world texture alias manifest.");
+                static bool ValidPath(string p) => !string.IsNullOrWhiteSpace(p) && !p.Contains('\\') &&
+                    !p.StartsWith('/') && !p.Contains(':') && p.Split('/').All(s => s.Length > 0 && s != "." && s != "..");
+                foreach (var alias in manifest.aliases ?? throw new InvalidDataException("Missing aliases."))
+                {
+                    if (!ValidPath(alias.requested) || !ValidPath(alias.source) ||
+                        !Path.GetExtension(alias.requested).Equals(".dtx", StringComparison.OrdinalIgnoreCase) ||
+                        !Path.GetExtension(alias.source).Equals(".dtx", StringComparison.OrdinalIgnoreCase) ||
+                        alias.sha256?.Length != 64 || !alias.sha256.All(Uri.IsHexDigit) ||
+                        string.IsNullOrWhiteSpace(alias.evidence) || !explicitAliases.TryAdd(alias.requested, alias))
+                        throw new InvalidDataException("Invalid or duplicate world texture alias: " + alias.requested);
+                }
+            }
+            var aliasSources = explicitAliases.Values.Select(a => a.source).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var matches = new Dictionary<string, List<(RezArchive archive, RezFileNode file)>>(StringComparer.OrdinalIgnoreCase);
             // Some source names omit an underscore. Only accept a unique full-path variant.
             static string WithoutUnderscores(string path) => path.Replace("_", "");
@@ -157,7 +181,7 @@ internal static class LithTechWorldBundleCommand
                 foreach (var file in Files(current.Root))
                 {
                     string full = file.FullPath.Replace('\\', '/').Trim('/');
-                    if (wanted.Contains(full))
+                    if (wanted.Contains(full) || aliasSources.Contains(full))
                     {
                         if (!matches.TryGetValue(full, out var list)) matches.Add(full, list = new());
                         list.Add((current, file));
@@ -180,6 +204,15 @@ internal static class LithTechWorldBundleCommand
                     .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 if (distinct.Length == 1) matches.Add(alias.Key, alias.Value);
             }
+            var inferred = new Dictionary<string, TextureAlias>(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in paths)
+            {
+                if (matches.ContainsKey(path) || !explicitAliases.TryGetValue(path, out var alias)) continue;
+                if (!matches.TryGetValue(alias.source, out var candidates))
+                    throw new FileNotFoundException("World texture alias source missing: " + alias.source);
+                matches.Add(path, candidates);
+                inferred.Add(path, alias);
+            }
             var resolved = new List<(string path, string name, byte[] bytes, string hash, string archive, string? source)>();
             var missingTextures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             bool allowMissingTextures = args.Contains("--allow-missing-textures", StringComparer.OrdinalIgnoreCase);
@@ -201,6 +234,8 @@ internal static class LithTechWorldBundleCommand
                     stream.CopyTo(buffer);
                     byte[] bytes = buffer.ToArray();
                     string digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+                    if (inferred.TryGetValue(path, out var alias) && !digest.Equals(alias.sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("World texture alias source changed: " + alias.source);
                     if (hash != null && hash != digest)
                         throw new InvalidDataException("Conflicting copies of " + path + ". Supply a texture directory with the intended archive set.");
                     if (selected == null) { selected = bytes; hash = digest; selectedArchive = Path.GetFileName(candidate.archive.FilePath); }
@@ -292,7 +327,8 @@ internal static class LithTechWorldBundleCommand
                 byte[] alphaSource = animated ? frameBytes[sprite!.FramePaths[0].Replace('\\', '/').Trim('/')] : item.bytes;
                 entries.Add(new Entry(item.name, item.path, frameNames[0], "", item.hash, item.archive,
                     alphaSource.Length > 0 ? ReadAlphaRef(alphaSource) : -1,
-                    animated ? frameNames.ToArray() : null, animated ? sprite!.FrameRate : 0, item.source));
+                    animated ? frameNames.ToArray() : null, animated ? sprite!.FrameRate : 0, item.source,
+                    inferred.TryGetValue(item.path, out var alias) ? alias.evidence : null));
             }
             var options = new JsonSerializerOptions { WriteIndented = true };
             WriteIfChanged(Path.Combine(bundle, "materials.json"), Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new { entries }, options)));

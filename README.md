@@ -133,6 +133,14 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --list-client-fx --text
 
 `--list-client-fx` 输出 FXF 的 SHA-256、特效名称、时长和元素数量，供场景缺项审计使用。
 
+压缩的 FXF 会在读取时解压，来源哈希仍按原始文件计算。批量导出可复用同一份特效目录。
+
+```powershell
+dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx-batch --texture-archives "<REZ目录>" --manifest "<批次.json>"
+```
+
+批次 JSON 为数组，每项包含 `query`、`output`、`assetRoot` 和 `textureOutput`。世界贴图可通过 `--world-texture-aliases` 指定带 SHA-256 和证据的候选映射。原路径优先，候选映射会写入清单供审计。
+
 保留完整 DAT 数据可供 Unity 重建模型原点、UV 和光照信息。
 
 ```powershell
