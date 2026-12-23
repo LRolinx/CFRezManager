@@ -86,7 +86,7 @@ internal static class LithTechClientFxExporter
         }).ToArray();
         names = names.Where(n => sources.TryGetValue(n, out var es) && es.Any(Supported)).ToArray();
         var references = names.SelectMany(n => sources[n]).Where(Supported).SelectMany(e => e.properties)
-            .Where(p => p.type == 7 && (p.name == "Model" || p.name == "Sprite" || p.name == "Texture" ||
+            .Where(p => p.type == 7 && (p.name == "Model" || p.name == "Sprite" || p.name == "Texture" || p.name == "RenderStyle0" ||
                 Enumerable.Range(0, 5).Any(i => p.name == "SpriteSkin" + i || p.name == "Skin" + i)))
             .Select(p => Reference(Value(p))).Where(p => p != null).Cast<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var assets = resolver.Read(references, allowMissing: true);
@@ -170,6 +170,15 @@ internal static class LithTechClientFxExporter
                 string facing = Text("Facing").Split(',')[0], blend = Text("BlendMode").Split(',')[0];
                 if (type == "LTBModel" && Text("RenderStyle0").Contains("ADDITIVE", StringComparison.OrdinalIgnoreCase)) blend = "additive";
                 bool modelType = type is "LTBModel" or "ModelParticleSystem";
+                bool simpleStyle = modelType &&
+                    Enumerable.Range(1, 4).All(i => Reference(Text("RenderStyle" + i)) == null) &&
+                    Reference(Text("RenderStyle0")) is { } stylePath &&
+                    assets.TryGetValue(stylePath, out var styleBytes) && TrySimpleStyle(Prepare(styleBytes), out _);
+                if (simpleStyle)
+                {
+                    TrySimpleStyle(Prepare(assets[Reference(Text("RenderStyle0"))!]), out string styleBlend);
+                    blend = styleBlend;
+                }
                 string? sprite = Reference(Text(modelType ? "SpriteSkin0" : "Sprite"));
                 string? model = Reference(Text("Model"));
                 (float fps, string[] frames)? ModelAnimation(int slot)
@@ -201,7 +210,7 @@ internal static class LithTechClientFxExporter
                         if (modelType)
                         {
                             var slots = m.TextureSlotIndices?.Where(s => s >= 0 && s < 5).Distinct().ToArray() ?? [];
-                            if (slots.Length > 1) Limit("multiple texture stages");
+                            if (slots.Length > 1 && !simpleStyle) Limit("multiple texture stages");
                             if (slots.Length > 0 && ModelAnimation(slots[0]) is { } bound) meshAnimation = bound;
                             else if (slots.Length > 0 || Enumerable.Range(1, 4).Any(i => ModelAnimation(i).HasValue))
                                 Limit("unknown model skin binding");
@@ -249,6 +258,22 @@ internal static class LithTechClientFxExporter
     }
 
     private static string Value(Property p) => Encoding.ASCII.GetString(Convert.FromBase64String(p.data)).Split('\0')[0];
+    // Recognize the fixed-function, single-pass styles used by these effects.
+    private static bool TrySimpleStyle(byte[] data, out string blend)
+    {
+        blend = "";
+        if (data.Length < 637 || data[0] != 5 ||
+            BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(1)) is not (0x382 or 0x394) ||
+            BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(4)) != 10) return false;
+        uint U(int offset) => BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(offset));
+        if (U(24) != 1 || U(100) != 1 || U(104) != 1 || U(108) != 3 ||
+            U(112) != 2 || U(116) != 1 || U(120) != 3 || U(124) != 2 || U(128) != 1 ||
+            U(132) != 0 || data[148] != 0 || U(224) != 0 || U(228) != 0 ||
+            U(584) is not (1 or 9) || U(588) != 1 || U(592) != 0 || U(612) != 0 ||
+            data[620] != 0 || data[636] != 0 || (data.Length > 637 && data[637] != 0)) return false;
+        blend = U(584) == 1 ? "additiveOne" : "additive";
+        return true;
+    }
     private static string? Reference(string value)
     {
         int pipe = value.IndexOf('|');
