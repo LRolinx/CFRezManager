@@ -196,7 +196,7 @@ internal static partial class LithTechObjExportCommand
         private readonly Dictionary<string, Dictionary<string, string>>? childBindings;
         internal bool HasBindings => bindings is not null;
 
-        internal BatchSession(string directory, string manifest)
+        internal BatchSession(string directory, string manifest, bool loadTextures = true)
         {
             string bindingFile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(manifest))!, "bindings.json");
             string childFile = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(manifest))!, "child-bindings.json");
@@ -235,7 +235,7 @@ internal static partial class LithTechObjExportCommand
                     System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 if (match.Success) Add(match.Groups[1].Value, item);
             }
-            Textures = LithTechModelTextureLoader.CreateGlobalResolverState(Root);
+            if (loadTextures) Textures = LithTechModelTextureLoader.CreateGlobalResolverState(Root);
         }
 
         internal IReadOnlyList<string> ResolveBinding(string id, string mesh, int slot)

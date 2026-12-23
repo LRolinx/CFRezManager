@@ -26,3 +26,5 @@ dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --character-skin-export 
 清单列为 `id`、`model`、`physical`。输出包含 `plans.jsonl` 和按内容哈希命名的 PNG。每条记录保留网格槽位、皮肤标签和贴图来源。无法解码的模型记录为错误，命令返回非零状态。预览规则中包含推定映射，使用前需核对。
 
 角色动画候选可用 `--character-motion-audit <游戏目录> <清单.tsv> <结果.jsonl> [候选游戏目录]` 检查。清单列为 `id`、`model`、`physical`、`reference`。检查同名角色资源的骨骼层级、绑定矩阵和动画名称。可指定另一套安装查找候选。批量清单旁的 `child-bindings.json` 可指定经过检查的子资源，导出时会再次验证绑定骨骼。
+
+角色几何可用 `--character-geometry-audit <游戏目录> <清单.tsv> <结果.jsonl>` 生成指纹。清单列为 `id`、`model`、`physical`。指纹包含网格顺序、顶点、三角形、UV 数据及贴图槽顺序，错误逐项记录。相同指纹可提供皮肤候选，实际映射仍需核对。
