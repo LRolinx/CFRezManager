@@ -225,7 +225,7 @@ internal static class LithTechClientFxExporter
                 if (Choice("Refraction_OnOff") != 0) Limit("refraction");
                 if (Choice("CastVisibleRay") != 0) Limit("visibility ray");
                 if (Choice("BlendMode") > 1) Limit("multiply blending");
-                if (Nonzero("MaxStartOffset")) Limit("start offset");
+                if (type != "CamJitter" && Nonzero("MaxStartOffset")) Limit("start offset");
                 if (type == "Null")
                 {
                     if (!string.IsNullOrEmpty(Text("AttachName")) || Nonzero("RotateAdd"))

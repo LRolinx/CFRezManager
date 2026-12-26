@@ -128,6 +128,8 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --te
 
 粒子飞溅仅在比例非零且效果名称非空时记录为待实现。
 
+相机抖动保留起始时间偏移、随机开关和推进间隔。其他类型的非零起始偏移仍记录为限制。
+
 模型粒子按网格保留贴图槽与对应的皮肤资源。导出器读取单一 RenderStyle 的固定功能配置，识别仅使用第一贴图阶段的两种加法混合。其他多阶段配置和无法解析的绑定会记录为限制。
 
 可用 `--resource-aliases <JSON>` 为缺失的 DTX、SPR 或 LTB 指定来源。清单的 `aliases` 数组包含 `requested`、`source`、`sha256` 和 `evidence`。原路径存在时优先使用原资源。替代资源须通过 SHA-256 校验，使用记录写入 `resourceAliases`，相关特效仍标记为未完整还原。

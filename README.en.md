@@ -121,6 +121,8 @@ Compressed FXF files are decoded on read. Source hashes still describe the origi
 
 Splat behavior is reported as a limitation only when the percentage is nonzero and a splat effect name is present.
 
+Camera jitter retains the starting time offset, randomization flag and update interval. Nonzero offsets for other element types remain reported as limitations.
+
 Model particles retain per-mesh texture slots and skin resources. Multiple texture stages and unresolved bindings are reported as limitations.
 
 Use `--resource-aliases <JSON>` to supply sources for missing DTX or SPR files. Each entry in `aliases` contains `requested`, `source`, `sha256` and `evidence`. Original paths take priority. The exporter checks the source hash, records substitutions in `resourceAliases` and marks affected effects incomplete.
