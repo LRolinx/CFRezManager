@@ -119,6 +119,8 @@ The exporter reads FXF models, sprites, curves and resource references and decod
 
 Compressed FXF files are decoded on read. Source hashes still describe the original bytes. Use `--export-client-fx-batch --texture-archives "<REZ directory>" --manifest "<batch.json>"` to reuse one decoded catalog. Each manifest entry supplies `query`, `output`, `assetRoot` and `textureOutput`. World texture candidates can be supplied with `--world-texture-aliases`, including their SHA-256 and evidence. Native paths take precedence.
 
+Splat behavior is reported as a limitation only when the percentage is nonzero and a splat effect name is present.
+
 Model particles retain per-mesh texture slots and skin resources. Multiple texture stages and unresolved bindings are reported as limitations.
 
 Use `--resource-aliases <JSON>` to supply sources for missing DTX or SPR files. Each entry in `aliases` contains `requested`, `source`, `sha256` and `evidence`. Original paths take priority. The exporter checks the source hash, records substitutions in `resourceAliases` and marks affected effects incomplete.

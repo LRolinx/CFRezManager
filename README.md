@@ -126,6 +126,8 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --te
 
 导出器读取 FXF 中的模型、精灵、曲线和资源路径，并解码精灵帧。支持 LTBModel、Sprite、粒子、模型粒子、动态光源、镜头光晕、相机抖动和非显示节点的基础数据。JSON 保留方向、尺寸和原始属性，供场景生成器换算。模型粒子支持三轴角速度，无法解析的向量仍记录为限制。世界包的 `world.json` 同时记录 DAT 中引用的特效名称。
 
+粒子飞溅仅在比例非零且效果名称非空时记录为待实现。
+
 模型粒子按网格保留贴图槽与对应的皮肤资源。导出器读取单一 RenderStyle 的固定功能配置，识别仅使用第一贴图阶段的两种加法混合。其他多阶段配置和无法解析的绑定会记录为限制。
 
 可用 `--resource-aliases <JSON>` 为缺失的 DTX、SPR 或 LTB 指定来源。清单的 `aliases` 数组包含 `requested`、`source`、`sha256` 和 `evidence`。原路径存在时优先使用原资源。替代资源须通过 SHA-256 校验，使用记录写入 `resourceAliases`，相关特效仍标记为未完整还原。

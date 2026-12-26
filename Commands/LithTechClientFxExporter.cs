@@ -238,7 +238,9 @@ internal static class LithTechClientFxExporter
                 {
                     if (Choice("CollideModels") != 0) Limit("model collisions");
                     if (Choice("LightParticles") != 0) Limit("particle lighting");
-                    if (Nonzero("SplatPercent")) Limit("particle splats");
+                    // The client selects splat particles only when an effect name is present.
+                    if (Nonzero("SplatPercent") && !string.IsNullOrEmpty(Text("SplatEffect")))
+                        Limit("particle splats");
                 }
                 if (type is "LTBModel" or "ModelParticleSystem")
                 {
