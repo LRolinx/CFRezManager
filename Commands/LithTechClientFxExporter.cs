@@ -102,7 +102,7 @@ internal static class LithTechClientFxExporter
             foreach (var alias in manifest.aliases ?? throw new InvalidDataException("Missing aliases."))
             {
                 if (!ValidPath(alias.requested) || !ValidPath(alias.source) ||
-                    !new[] { ".DTX", ".SPR" }.Contains(Path.GetExtension(alias.requested), StringComparer.OrdinalIgnoreCase) ||
+                    !new[] { ".DTX", ".SPR", ".LTB" }.Contains(Path.GetExtension(alias.requested), StringComparer.OrdinalIgnoreCase) ||
                     !Path.GetExtension(alias.requested).Equals(Path.GetExtension(alias.source), StringComparison.OrdinalIgnoreCase) ||
                     alias.sha256?.Length != 64 || !alias.sha256.All(Uri.IsHexDigit) ||
                     string.IsNullOrWhiteSpace(alias.evidence) || !aliases.TryAdd(alias.requested, alias))

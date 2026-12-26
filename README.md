@@ -124,7 +124,7 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-client-fx --te
 
 模型粒子按网格保留贴图槽与对应的皮肤资源。导出器读取单一 RenderStyle 的固定功能配置，识别仅使用第一贴图阶段的两种加法混合。其他多阶段配置和无法解析的绑定会记录为限制。
 
-可用 `--resource-aliases <JSON>` 为缺失的 DTX 或 SPR 指定来源。清单的 `aliases` 数组包含 `requested`、`source`、`sha256` 和 `evidence`。原路径存在时优先使用原资源。替代资源须通过 SHA-256 校验，使用记录写入 `resourceAliases`，相关特效仍标记为未完整还原。
+可用 `--resource-aliases <JSON>` 为缺失的 DTX、SPR 或 LTB 指定来源。清单的 `aliases` 数组包含 `requested`、`source`、`sha256` 和 `evidence`。原路径存在时优先使用原资源。替代资源须通过 SHA-256 校验，使用记录写入 `resourceAliases`，相关特效仍标记为未完整还原。
 
 默认遇到缺失或不支持的特效会报错。使用 `--allow-missing` 可导出可用元素，名称保存在 `missingEffects`，缺失路径保存在 `missingResources`。特效的 `complete` 和 `limitations` 记录未支持的选项，`unsupported` 保留源元素和属性。单独检查定义可用
 
