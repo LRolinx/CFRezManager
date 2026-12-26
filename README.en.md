@@ -93,6 +93,8 @@ Use `--search-rez-resource --texture-archives "<REZ directory>" --query "name1;n
 
 World bundle exports, client effect exports, and resource searches accept multiple semicolon-separated directories in `--texture-archives`. Exports report conflicting copies of the same resource. The world DAT still comes from `--archive`.
 
+World surface passes 8 and 9 retain the secondary field in the surface report. Only secondary fields ending in `.dtx` are exported as textures.
+
 Use `--verify-world-textures` to compare source DTX files with project PNGs. The JSON manifest is an array of entries containing `source`, optional `resolvedSource`, `sha256`, `archive`, and project-relative `texture`. The command checks source hashes and decoded BGRA pixels and writes a JSON report. It uses the exporter's DTX decoder, so it cannot independently validate the decoder.
 
 When directories contain archives with the same filename, verification selects the resource by path and recorded SHA-256.

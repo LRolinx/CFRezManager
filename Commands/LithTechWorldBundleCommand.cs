@@ -440,7 +440,8 @@ internal static class LithTechWorldBundleCommand
                 if (shader is 1 or 4 or 8 or 9)
                 {
                     if (a.Length > 0) paths.Add(a.Replace('\\', '/').Trim('/'));
-                    if (shader is 8 or 9 && b.Length > 0) paths.Add(b.Replace('\\', '/').Trim('/'));
+                    if (shader is 8 or 9 && b.EndsWith(".dtx", StringComparison.OrdinalIgnoreCase))
+                        paths.Add(b.Replace('\\', '/').Trim('/'));
                 }
             }
             Skip((long)Count() * 68); Skip((long)Count() * 16);

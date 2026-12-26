@@ -100,6 +100,8 @@ dotnet run --project .\CFRezManager.csproj -c Release -- --export-world-bundle -
 
 使用 `--search-rez-resource --texture-archives "<REZ目录>" --query "名称1;名称2" --output "<报告.json>"` 查询包内资源。Unity 的重建脚本和配置见 UCFS 项目的 `Tools/ShipMap/README.md`。
 
+世界表面编号 8、9 的第二字段会保留在表面报告中。仅以 `.dtx` 结尾的第二字段会作为贴图资源导出。
+
 世界资源导出、客户端特效导出与资源搜索的 `--texture-archives` 支持用分号分隔多个目录。相同路径存在不同内容时，导出会报告冲突。地图 DAT 仍由 `--archive` 指定。
 
 使用 `--verify-world-textures` 对照地图清单中的 DTX 与项目 PNG。输入为 JSON 数组，每项包含 `source`、可选的 `resolvedSource`、`sha256`、`archive` 和相对项目的 `texture`。命令核对源文件哈希及解码后的 BGRA 像素，结果写入 JSON。该检查使用导出器的 DTX 解码器，无法独立验证解码算法。
