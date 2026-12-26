@@ -408,12 +408,23 @@ internal static class LithTechWorldBundleCommand
             if (n > 16_000_000) throw new InvalidDataException("Invalid world count.");
             return (int)n;
         }
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var utf8 = new UTF8Encoding(false, true);
+        var gbk = Encoding.GetEncoding(936, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback);
         string Str()
         {
             int n = r.ReadUInt16();
             byte[] bytes = r.ReadBytes(n);
             if (bytes.Length != n) throw new EndOfStreamException();
-            return Encoding.ASCII.GetString(bytes).TrimEnd('\0');
+            // World section metadata can contain UTF-8 labels as well as ASCII paths.
+            string value;
+            try { value = utf8.GetString(bytes); }
+            catch (DecoderFallbackException)
+            {
+                try { value = gbk.GetString(bytes); }
+                catch (DecoderFallbackException) { value = Encoding.Latin1.GetString(bytes); }
+            }
+            return value.TrimEnd('\0');
         }
         void Group()
         {

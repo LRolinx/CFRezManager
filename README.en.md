@@ -95,6 +95,8 @@ World bundle exports, client effect exports, and resource searches accept multip
 
 World surface passes 8 and 9 retain the secondary field in the surface report. Only secondary fields ending in `.dtx` are exported as textures.
 
+Surface fields are decoded as UTF-8, with GBK and Latin-1 fallbacks for non-ASCII text.
+
 Use `--verify-world-textures` to compare source DTX files with project PNGs. The JSON manifest is an array of entries containing `source`, optional `resolvedSource`, `sha256`, `archive`, and project-relative `texture`. The command checks source hashes and decoded BGRA pixels and writes a JSON report. It uses the exporter's DTX decoder, so it cannot independently validate the decoder.
 
 When directories contain archives with the same filename, verification selects the resource by path and recorded SHA-256.
