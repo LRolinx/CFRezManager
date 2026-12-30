@@ -36,8 +36,8 @@ internal static class RezArchiveDirectoryCache
                 return false;
             }
 
-            byte[] json = File.ReadAllBytes(cachePath);
-            RezArchiveCacheFile? cacheFile = JsonSerializer.Deserialize<RezArchiveCacheFile>(json, JsonOptions);
+            using var stream = File.OpenRead(cachePath);
+            RezArchiveCacheFile? cacheFile = JsonSerializer.Deserialize<RezArchiveCacheFile>(stream, JsonOptions);
             if (cacheFile is null ||
                 cacheFile.Version != CacheVersion ||
                 !string.Equals(cacheFile.SourcePath, sourceInfo.FullName, StringComparison.OrdinalIgnoreCase) ||
@@ -89,9 +89,16 @@ internal static class RezArchiveDirectoryCache
                 FileCount = archive.FileCount
             };
 
-            byte[] json = JsonSerializer.SerializeToUtf8Bytes(cacheFile, JsonOptions);
-            File.WriteAllBytes(tempPath, json);
-            File.Move(tempPath, cachePath, overwrite: true);
+            try
+            {
+                using (var stream = File.Create(tempPath))
+                    JsonSerializer.Serialize(stream, cacheFile, JsonOptions);
+                File.Move(tempPath, cachePath, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(tempPath);
+            }
         }
         catch
         {

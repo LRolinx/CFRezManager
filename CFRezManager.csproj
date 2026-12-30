@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Remove="Pak-CF\**" />
     <Compile Remove="artifacts\**" />
+    <Compile Remove="tools\ArchiveCheck\**" />
     <Compile Remove="tools\LtbStructureAudit\**" />
     <Compile Remove="tools\TextureCopyCheck\**" />
     <Compile Remove="tools\CharacterArmCheck\**" />

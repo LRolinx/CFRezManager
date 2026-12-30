@@ -21,6 +21,9 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
+      - name: Check archive round trips and search
+        run: dotnet run --project ./tools/ArchiveCheck -c Release
+
       - name: Check character arm contexts
         run: dotnet run --project ./tools/CharacterArmCheck -c Release
 

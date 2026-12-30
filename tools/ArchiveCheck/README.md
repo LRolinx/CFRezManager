@@ -1,0 +1,15 @@
+# Archive and search checks
+
+[CF Rez Manager](../../README.en.md) · [搜索与解包](../../README.md#搜索与解包)
+
+Run from the repository root on Windows with the .NET 8 SDK.
+
+```powershell
+dotnet run --project .\tools\ArchiveCheck -c Release
+```
+
+The check creates a temporary folder, packs a nested directory and compares extracted files byte for byte. Cases include an empty file, a file larger than the copy buffer, bounded reads, a truncated archive and a replacement archive at the same path. The fixture folder is removed on exit.
+
+Search checks cover a locked archive, reopening it after release, case-insensitive terms across paths and filenames, type filtering, cancellation and result order across 140,000 entries. No game installation is required. The release workflow runs this check before publishing.
+
+The other checks cover [character contexts](../CharacterArmCheck/README.md), [LTB structure](../LtbStructureAudit/README.md), [native skin bindings](../NativeSkinCheck/README.md) and [texture selection](../TextureCopyCheck/README.md).

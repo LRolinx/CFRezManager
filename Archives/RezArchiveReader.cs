@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO;
 using System.Text;
 using System.Collections.Concurrent;
@@ -96,7 +97,8 @@ public sealed class RezArchiveReader
     private const int MaxDepth = 128;
     private const int MaxSplitIndex = 255;
     private static readonly Encoding TextEncoding = Encoding.ASCII;
-    private static readonly ConcurrentDictionary<string, bool> RezHeaderCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly record struct ShardHeader(long Size, DateTime Modified, bool IsArchive);
+    private static readonly ConcurrentDictionary<string, ShardHeader> ShardHeaders = new(StringComparer.OrdinalIgnoreCase);
 
     public RezArchive Read(string filePath)
     {
@@ -136,8 +138,9 @@ public sealed class RezArchiveReader
             Directory.CreateDirectory(destinationDirectory);
         }
 
-        using var source = OpenFileRead(archive, file);
-        using var destination = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        // CopyExactly already buffers both sides of the transfer.
+        using var source = OpenFileRead(archive, file, bufferSize: 1);
+        using var destination = new FileStream(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 1);
 
         CopyExactly(source, destination, file.Size);
     }
@@ -146,13 +149,15 @@ public sealed class RezArchiveReader
     /// Opens a resource stream whose length and readable range are limited to the
     /// indexed resource, even when the underlying bytes live in a shared REZ shard.
     /// </summary>
-    public static Stream OpenFileRead(RezArchive archive, RezFileNode file)
+    public static Stream OpenFileRead(RezArchive archive, RezFileNode file) => OpenFileRead(archive, file, 4096);
+
+    private static Stream OpenFileRead(RezArchive archive, RezFileNode file, int bufferSize)
     {
         ArgumentNullException.ThrowIfNull(archive);
         ArgumentNullException.ThrowIfNull(file);
 
         string dataPath = ResolveDataFilePath(archive.FilePath, file.Time);
-        var source = File.OpenRead(dataPath);
+        var source = new FileStream(dataPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize);
         if (file.DataOffset < 0 ||
             file.Size < 0 ||
             (long)file.DataOffset + file.Size > source.Length)
@@ -294,37 +299,42 @@ public sealed class RezArchiveReader
         string archiveName = Path.GetFileNameWithoutExtension(archivePath);
         string extension = Path.GetExtension(archivePath);
         string candidate = Path.Combine(directory, $"{archiveName}_{splitIndex}{extension}");
-        if (!File.Exists(candidate) || IsRezArchive(candidate))
-        {
-            return archivePath;
-        }
+        var file = new FileInfo(candidate);
+        if (!file.Exists) return archivePath;
+        if (ShardHeaders.TryGetValue(file.FullName, out var cached) &&
+            cached.Size == file.Length && cached.Modified == file.LastWriteTimeUtc)
+            return cached.IsArchive ? archivePath : candidate;
 
-        return candidate;
+        bool isArchive = ReadArchiveSignature(candidate);
+        ShardHeaders[file.FullName] = new(file.Length, file.LastWriteTimeUtc, isArchive);
+        return isArchive ? archivePath : candidate;
     }
 
     internal static bool IsRezArchive(string path)
     {
-        return RezHeaderCache.GetOrAdd(path, static candidate =>
+        // Refresh on every directory scan. The same path can be repacked or
+        // replaced with a split data file while the browser is running.
+        try
         {
-            try
-            {
-                using var source = File.OpenRead(candidate);
-                if (source.Length < HeaderSize || source.ReadByte() != 0x0D || source.ReadByte() != 0x0A)
-                {
-                    return false;
-                }
+            return ReadArchiveSignature(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Keep an inaccessible archive visible so opening it reports the error.
+            return true;
+        }
+    }
 
-                using var reader = new BinaryReader(source, TextEncoding, leaveOpen: true);
-                string fileType = ReadFixedString(reader, 60);
-                source.Position = 127;
-                int version = reader.ReadInt32();
-                return fileType.StartsWith("RezMgr Version", StringComparison.OrdinalIgnoreCase) && version == 1;
-            }
-            catch
-            {
-                return true;
-            }
-        });
+    private static bool ReadArchiveSignature(string path)
+    {
+        using var source = File.OpenRead(path);
+        if (source.Length < HeaderSize) return false;
+        Span<byte> header = stackalloc byte[HeaderSize];
+        source.ReadExactly(header);
+        ReadOnlySpan<byte> signature = "RezMgr Version"u8;
+        return header.StartsWith("\r\n"u8) &&
+            Ascii.EqualsIgnoreCase(header.Slice(2, signature.Length), signature) &&
+            System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(header[127..]) == 1;
     }
 
     private static RezHeader ReadHeader(BinaryReader reader)
@@ -826,19 +836,21 @@ public sealed class RezArchiveReader
 
     private static void CopyExactly(Stream source, Stream destination, int bytesToCopy)
     {
-        byte[] buffer = new byte[1024 * 128];
-        int remaining = bytesToCopy;
-
-        while (remaining > 0)
+        if (bytesToCopy == 0) return;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Min(bytesToCopy, 128 * 1024));
+        try
         {
-            int read = source.Read(buffer, 0, Math.Min(buffer.Length, remaining));
-            if (read == 0)
+            while (bytesToCopy > 0)
             {
-                throw new EndOfStreamException("Unexpected end of REZ file while extracting.");
+                int read = source.Read(buffer, 0, Math.Min(buffer.Length, bytesToCopy));
+                if (read == 0) throw new EndOfStreamException("Unexpected end of REZ file while extracting.");
+                destination.Write(buffer, 0, read);
+                bytesToCopy -= read;
             }
-
-            destination.Write(buffer, 0, read);
-            remaining -= read;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 }

@@ -54,10 +54,11 @@ public static class RezArchiveWriter
                 output.Write(new byte[HeaderSize]);
 
                 int completed = 0;
+                byte[] buffer = new byte[128 * 1024];
                 foreach (PackFile file in files)
                 {
                     file.DataOffset = CheckedInt32(output.Position, "The REZ archive is too large.");
-                    file.Md5 = CopyFileWithMd5(file.FullPath, output);
+                    file.Md5 = CopyFileWithMd5(file.FullPath, output, buffer);
                     file.Size = CheckedInt32(output.Position - file.DataOffset, $"File is too large: {file.FullPath}");
                     completed++;
                     progress?.Report(new RezArchiveWriteProgress(completed, files.Count, file.NameWithExtension));
@@ -224,12 +225,10 @@ public static class RezArchiveWriter
         return header;
     }
 
-    private static string CopyFileWithMd5(string sourcePath, Stream destination)
+    private static string CopyFileWithMd5(string sourcePath, Stream destination, byte[] buffer)
     {
         using var source = File.OpenRead(sourcePath);
         using var md5 = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
-        byte[] buffer = new byte[1024 * 128];
-
         while (true)
         {
             int read = source.Read(buffer, 0, buffer.Length);

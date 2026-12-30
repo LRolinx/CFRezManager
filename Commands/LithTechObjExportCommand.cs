@@ -1100,7 +1100,7 @@ internal static partial class LithTechObjExportCommand
 
     private static void LoadAllRezDirectories(ExplorerItem item)
     {
-        foreach (ExplorerItem child in item.Children.ToArray())
+        foreach (ExplorerItem child in item.Children)
         {
             if (child.Kind == ExplorerItemKind.RezDirectory)
             {
@@ -1323,12 +1323,7 @@ internal static partial class LithTechObjExportCommand
         return Path.Combine(parts.Select(SanitizePathSegment).ToArray());
     }
 
-    private static string SanitizePathSegment(string value)
-    {
-        char[] invalidChars = Path.GetInvalidFileNameChars();
-        string sanitized = new string(value.Select(ch => invalidChars.Contains(ch) ? '_' : ch).ToArray()).Trim();
-        return string.IsNullOrWhiteSpace(sanitized) ? "_" : sanitized;
-    }
+    private static string SanitizePathSegment(string value) => RezArchivePaths.SanitizeSegment(value);
 
     private static string CombineRelativePath(string parent, string child)
     {

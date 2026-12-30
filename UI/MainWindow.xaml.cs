@@ -56,7 +56,8 @@ public partial class MainWindow : Window
     [
         BankPreviewPrefixStepBytes,
         32 * 1024 * 1024,
-        FmodBankDecoder.MaxThumbnailSourceBytes
+        FmodBankDecoder.MaxThumbnailSourceBytes,
+        FmodBankDecoder.MaxDecodedBytes
     ];
     private static readonly int[] ProgressiveBankPreviewPrefixSizes =
     [
@@ -91,15 +92,34 @@ public partial class MainWindow : Window
         public bool Compressed { get; }
         public int SourceByteCount { get; }
         public long TotalDecodedBytes { get; }
-        public MemoryStream DecodedData { get; } = new();
-        public int DecodedByteCount => checked((int)Math.Min(DecodedData.Length, int.MaxValue));
-        public bool IsComplete => DecodedData.Length >= TotalDecodedBytes;
+        public byte[] DecodedData { get; private set; } = [];
+        public int DecodedByteCount { get; private set; }
+        public bool IsComplete => DecodedByteCount >= TotalDecodedBytes;
 
-        public void Dispose()
+        public void ReadTo(int target)
         {
-            DecodedStream.Dispose();
-            DecodedData.Dispose();
+            int limit = (int)Math.Min(TotalDecodedBytes, FmodBankDecoder.MaxDecodedBytes);
+            target = Math.Min(target, limit);
+            while (DecodedByteCount < target)
+            {
+                int count = Math.Min(BankPreviewPrefixStepBytes, target - DecodedByteCount);
+                int required = DecodedByteCount + count;
+                if (required > DecodedData.Length)
+                {
+                    // Published previews retain their array. Only append past the valid prefix.
+                    int capacity = Math.Min(limit, Math.Max(required, 2 * DecodedData.Length));
+                    byte[] next = new byte[capacity];
+                    DecodedData.AsSpan(0, DecodedByteCount).CopyTo(next);
+                    DecodedData = next;
+                }
+
+                int read = DecodedStream.Read(DecodedData, DecodedByteCount, count);
+                if (read == 0) break;
+                DecodedByteCount += read;
+            }
         }
+
+        public void Dispose() => DecodedStream.Dispose();
     }
 
     private sealed class BankAudioStreamState : IDisposable
@@ -161,7 +181,9 @@ public partial class MainWindow : Window
     private readonly List<ExplorerItem> _forwardHistory = new();
     private readonly UserSettings _settings;
     private readonly HashSet<ExplorerItem> _dragInitialSelection = new();
-    private List<SearchEntry> _searchIndex = new();
+    private List<ExplorerItem> _searchIndex = [];
+    private CancellationTokenSource? _searchRequest;
+    private int _skippedArchives;
     private AppLanguage _language = AppLanguage.Chinese;
     private AppTheme _theme = AppTheme.Light;
     private ContentFilter _contentFilter = ContentFilter.All;
@@ -177,7 +199,6 @@ public partial class MainWindow : Window
     private bool _isSearchIndexReady;
     private bool _isSearchMode;
     private bool _suppressSearchTextChanged;
-    private int _searchRequestVersion;
     private Task? _searchIndexTask;
     private ExplorerItem? _searchIndexTaskRoot;
     private SettingsWindow? _settingsWindow;
@@ -191,7 +212,6 @@ public partial class MainWindow : Window
     private readonly record struct ExtractionBatchResult(int DecodedImageCount, int DecodeFallbackCount);
     private readonly record struct ModelObjExportProgress(int Completed, int Total, string FileName);
     private readonly record struct ModelObjExportJob(ExplorerItem Item, string RelativePath);
-    private readonly record struct SearchEntry(ExplorerItem Item, string SearchText);
     private sealed record ModelObjExportBatchResult(LithTechObjExportResult ExportResult, int SkippedCount, string MappingReportPath);
 
     public double TileItemWidth
@@ -282,6 +302,7 @@ public partial class MainWindow : Window
             ["SearchResults"] = ("搜索 “{0}”：找到 {1:N0} 项", "Search \"{0}\": {1:N0} items found"),
             ["SearchNoResults"] = ("搜索 “{0}”：没有结果", "Search \"{0}\": no results"),
             ["SearchFailed"] = ("搜索失败", "Search failed"),
+            ["SearchSkipped"] = ("跳过 {0:N0} 个无法读取的包", "{0:N0} unreadable archives skipped"),
             ["EmptyFolder"] = ("空目录", "Empty folder"),
             ["Ready"] = ("就绪", "Ready"),
             ["NoFolderSelected"] = ("未选择文件夹", "No folder selected"),
@@ -412,6 +433,7 @@ public partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
+            CancelSearch();
             _modelDelay.Stop();
             _pendingModels.Clear();
         };
@@ -447,6 +469,17 @@ public partial class MainWindow : Window
         }
     }
 
+    private sealed class PackProgress(Action<RezArchiveWriteProgress> update) : Progress<RezArchiveWriteProgress>(update)
+    {
+        private long _nextReportAt;
+
+        protected override void OnReport(RezArchiveWriteProgress value)
+        {
+            if (value.CompletedFiles == value.TotalFiles || ShouldReportProgress(ref _nextReportAt))
+                base.OnReport(value);
+        }
+    }
+
     private async void PackFolderButton_Click(object sender, RoutedEventArgs e)
     {
         string? sourceDirectory = SelectFolder(T("SelectPackFolderDescription"), FolderDialogKind.PackSource, _selectedDirectory);
@@ -468,7 +501,7 @@ public partial class MainWindow : Window
             WorkProgress.IsIndeterminate = true;
             SetStatus("PackingArchive");
 
-            var progress = new Progress<RezArchiveWriteProgress>(state =>
+            var progress = new PackProgress(state =>
             {
                 SetStatus("PackingProgress", state.CompletedFiles, state.TotalFiles, state.FileName);
             });
@@ -965,10 +998,11 @@ public partial class MainWindow : Window
             WorkProgress.IsIndeterminate = true;
             SetStatusText(preparingMessage);
 
-            await Task.Run(() => LoadItemsForExtraction(items));
-
-            List<ExtractionJob> jobs = BuildExtractionJobs(items, preserveOutputRelativePaths, exportOptions);
-            _extractableFileCount = jobs.Count;
+            List<ExtractionJob> jobs = await Task.Run(() =>
+            {
+                LoadItemsForExtraction(items);
+                return BuildExtractionJobs(items, preserveOutputRelativePaths, exportOptions);
+            });
             if (jobs.Count == 0)
             {
                 SetStatus("NoFilesToExtract");
@@ -1543,7 +1577,7 @@ public partial class MainWindow : Window
         {
             foreach (int prefixSize in FastBankPreviewPrefixSizes)
             {
-                ReadBankAudioSessionTo(session, prefixSize);
+                session.ReadTo(prefixSize);
                 if (TryCreateBankAudioSource(session, out FmodBankAudioSource? source) &&
                     source is not null)
                 {
@@ -1554,13 +1588,6 @@ public partial class MainWindow : Window
                 {
                     break;
                 }
-            }
-
-            ReadBankAudioSessionTo(session, FmodBankDecoder.MaxDecodedBytes);
-            if (TryCreateBankAudioSource(session, out FmodBankAudioSource? fullSource) &&
-                fullSource is not null)
-            {
-                return new BankAudioInitialLoadResult(fullSource, session);
             }
         }
         catch
@@ -1630,60 +1657,16 @@ public partial class MainWindow : Window
         return RezArchiveReader.OpenFileRead(item.Archive, item.ArchiveFile);
     }
 
-    private static bool ReadBankAudioSessionTo(BankAudioStreamSession session, int targetDecodedBytes)
-    {
-        long target = Math.Min(Math.Min(targetDecodedBytes, FmodBankDecoder.MaxDecodedBytes), session.TotalDecodedBytes);
-        if (target <= session.DecodedData.Length)
-        {
-            return false;
-        }
-
-        byte[] buffer = new byte[Math.Min(BankPreviewPrefixStepBytes, checked((int)(target - session.DecodedData.Length)))];
-        bool readAny = false;
-        while (session.DecodedData.Length < target)
-        {
-            int bytesToRead = (int)Math.Min(buffer.Length, target - session.DecodedData.Length);
-            int read = session.DecodedStream.Read(buffer, 0, bytesToRead);
-            if (read == 0)
-            {
-                break;
-            }
-
-            session.DecodedData.Write(buffer, 0, read);
-            readAny = true;
-        }
-
-        return readAny;
-    }
-
     private static bool TryCreateBankAudioSource(BankAudioStreamSession session, out FmodBankAudioSource? source)
     {
         source = null;
-        if (session.DecodedData.Length <= 0)
-        {
-            return false;
-        }
-
         int decodedByteCount = session.DecodedByteCount;
-        byte[] bankData;
-        int bankDataLength;
-        if (session.DecodedData.TryGetBuffer(out ArraySegment<byte> decodedBuffer) &&
-            decodedBuffer.Array is not null &&
-            decodedBuffer.Offset == 0)
-        {
-            bankData = decodedBuffer.Array;
-            bankDataLength = decodedByteCount;
-        }
-        else
-        {
-            bankData = session.DecodedData.ToArray();
-            bankDataLength = bankData.Length;
-        }
+        if (decodedByteCount == 0) return false;
 
         return FmodBankAudioPreviewDocumentFactory.TryCreateSourceFromPreparedData(
             session.FileName,
-            bankData,
-            bankDataLength,
+            session.DecodedData,
+            decodedByteCount,
             session.Compressed,
             session.SourceByteCount,
             decodedByteCount,
@@ -1708,7 +1691,7 @@ public partial class MainWindow : Window
             return state.CurrentSource;
         }
 
-        ReadBankAudioSessionTo(session, targetDecodedBytes);
+        session.ReadTo(targetDecodedBytes);
         if (TryCreateBankAudioSource(session, out FmodBankAudioSource? source) &&
             source is not null)
         {
@@ -1732,7 +1715,7 @@ public partial class MainWindow : Window
             return state.CurrentSource.DecodedByteCount;
         }
 
-        ReadBankAudioSessionTo(session, targetDecodedBytes);
+        session.ReadTo(targetDecodedBytes);
         return session.DecodedByteCount;
     }
 
@@ -2794,28 +2777,14 @@ public partial class MainWindow : Window
 
         string query = SearchTextBox.Text.Trim();
         ClearSearchButton.IsEnabled = query.Length > 0;
-        int requestVersion = ++_searchRequestVersion;
-
         if (query.Length == 0)
         {
+            CancelSearch();
             ExitSearchMode();
             return;
         }
 
-        if (_rootItem is null)
-        {
-            return;
-        }
-
-        if (!_isSearchIndexReady)
-        {
-            await EnsureSearchIndexAsync();
-        }
-
-        if (_isSearchIndexReady && requestVersion == _searchRequestVersion && SearchTextBox.Text.Trim().Length > 0)
-        {
-            ApplySearch(SearchTextBox.Text.Trim());
-        }
+        if (_rootItem is not null) await ApplySearchAsync(query);
     }
 
     private void ClearSearchButton_Click(object sender, RoutedEventArgs e)
@@ -2823,7 +2792,7 @@ public partial class MainWindow : Window
         ClearSearchText();
     }
 
-    private void ContentFilterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private async void ContentFilterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (ContentFilterComboBox.SelectedItem is not ComboBoxItem { Tag: string tag } ||
             !Enum.TryParse(tag, ignoreCase: true, out ContentFilter filter))
@@ -2842,7 +2811,7 @@ public partial class MainWindow : Window
         {
             if (_isSearchIndexReady)
             {
-                ApplySearch(query);
+                await ApplySearchAsync(query);
             }
 
             return;
@@ -3044,10 +3013,15 @@ public partial class MainWindow : Window
 
         try
         {
-            List<SearchEntry> index = await Task.Run(() => BuildSearchIndex(root));
+            var (index, skipped) = await Task.Run(() =>
+            {
+                var items = BuildSearchIndex(root);
+                return (items, items.Count(item => item.Kind == ExplorerItemKind.RezArchive && !item.IsLoaded));
+            });
             if (ReferenceEquals(root, _rootItem))
             {
                 _searchIndex = index;
+                _skippedArchives = skipped;
                 _isSearchIndexReady = true;
                 SetStatus("SearchIndexReady", index.Count);
             }
@@ -3067,11 +3041,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private static List<SearchEntry> BuildSearchIndex(ExplorerItem root)
+    private static List<ExplorerItem> BuildSearchIndex(ExplorerItem root)
     {
-        LoadAllArchives(root);
+        LoadAllArchives(root, skipUnreadable: true);
 
-        var entries = new List<SearchEntry>();
+        var entries = new List<ExplorerItem>();
         foreach (ExplorerItem child in root.Children)
         {
             CollectSearchEntries(child, entries);
@@ -3080,34 +3054,105 @@ public partial class MainWindow : Window
         return entries;
     }
 
-    private static void CollectSearchEntries(ExplorerItem item, List<SearchEntry> entries)
+    private static void CollectSearchEntries(ExplorerItem item, List<ExplorerItem> entries)
     {
-        entries.Add(new SearchEntry(item, CreateSearchText(item)));
+        entries.Add(item);
         foreach (ExplorerItem child in item.Children)
         {
             CollectSearchEntries(child, entries);
         }
     }
 
-    private static string CreateSearchText(ExplorerItem item)
+    private void CancelSearch()
     {
-        return string.Join('\n', item.Name, item.OutputRelativePath, item.SourcePath);
+        _searchRequest?.Cancel();
     }
 
-    private void ApplySearch(string query)
+    private async Task ApplySearchAsync(string query)
+    {
+        CancelSearch();
+        using var request = new CancellationTokenSource();
+        _searchRequest = request;
+        try
+        {
+            await EnsureSearchIndexAsync();
+            if (!_isSearchIndexReady || request.IsCancellationRequested) return;
+
+            var index = _searchIndex;
+            var filter = _contentFilter;
+            var result = await Task.Run(() => FindMatches(index, query, filter, request.Token), request.Token);
+            if (!request.IsCancellationRequested)
+                ShowSearchResults(query, result.Items, result.Total);
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (!request.IsCancellationRequested) ShowError("SearchFailed", ex);
+        }
+        finally
+        {
+            if (_searchRequest == request) _searchRequest = null;
+        }
+    }
+
+    private static (List<ExplorerItem> Items, int Total) FindMatches(
+        List<ExplorerItem> index, string query, ContentFilter filter, CancellationToken token)
     {
         string[] terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        List<ExplorerItem> matches = _searchIndex
-            .Where(entry => terms.All(term => entry.SearchText.Contains(term, StringComparison.OrdinalIgnoreCase)))
-            .Select(entry => entry.Item)
-            .Distinct()
-            .ToList();
-        IReadOnlyList<ExplorerItem> results = ApplyContentFilter(matches);
+        int workers = Math.Clamp(index.Count / 32768, 1, Math.Min(Environment.ProcessorCount, 4));
+        if (workers == 1) return FindRange(index, 0, index.Count, terms, filter, token);
 
+        // Merge contiguous ranges in tree order, regardless of completion order.
+        var ranges = new (List<ExplorerItem> Items, int Total)[workers];
+        Parallel.For(0, workers, new ParallelOptions { CancellationToken = token }, i =>
+        {
+            int start = index.Count / workers * i;
+            int end = i == workers - 1 ? index.Count : start + index.Count / workers;
+            ranges[i] = FindRange(index, start, end, terms, filter, token);
+        });
+        token.ThrowIfCancellationRequested();
+        int count = ranges.Sum(range => range.Items.Count);
+        if (count == index.Count) return (index, count);
+        var results = new List<ExplorerItem>(count);
+        foreach (var range in ranges) results.AddRange(range.Items);
+        return (results, ranges.Sum(range => range.Total));
+    }
+
+    private static (List<ExplorerItem> Items, int Total) FindRange(
+        List<ExplorerItem> index, int start, int end, string[] terms, ContentFilter filter, CancellationToken token)
+    {
+        var results = new List<ExplorerItem>();
+        int total = 0;
+        // A tree node occurs once. Adjacent REZ entries share the archive path.
+        string? lastPath = null;
+        var pathMatches = new bool[terms.Length];
+        for (int position = start; position < end; position++)
+        {
+            token.ThrowIfCancellationRequested();
+            var item = index[position];
+            if (!ReferenceEquals(lastPath, item.SourcePath))
+            {
+                lastPath = item.SourcePath;
+                for (int i = 0; i < terms.Length; i++)
+                    pathMatches[i] = lastPath.Contains(terms[i], StringComparison.OrdinalIgnoreCase);
+            }
+            int term = 0;
+            while (term < terms.Length && (pathMatches[term] ||
+                   item.OutputRelativePath.Contains(terms[term], StringComparison.OrdinalIgnoreCase) ||
+                   item.Name.Contains(terms[term], StringComparison.OrdinalIgnoreCase))) term++;
+            if (term != terms.Length) continue;
+            total++;
+            if (filter == ContentFilter.All || ClassifyContent(item) == filter) results.Add(item);
+        }
+        return (results, total);
+    }
+
+    private void ShowSearchResults(string query, List<ExplorerItem> results, int total)
+    {
         _isSearchMode = true;
         ContentsList.SelectedItems.Clear();
         ContentsList.ItemsSource = results;
-        UpdateEmptyState(results.Count, matches.Count, isSearch: true);
+        UpdateEmptyState(results.Count, total, isSearch: true);
 
         if (results.Count == 0)
         {
@@ -3231,18 +3276,19 @@ public partial class MainWindow : Window
         SearchTextBox.Clear();
         ClearSearchButton.IsEnabled = false;
         _suppressSearchTextChanged = false;
-        _searchRequestVersion++;
+        CancelSearch();
         _isSearchMode = false;
     }
 
     private void ResetSearchState(bool clearText)
     {
-        _searchIndex.Clear();
+        CancelSearch();
+        _searchIndex = [];
+        _skippedArchives = 0;
         _isSearchIndexReady = false;
         _isSearchMode = false;
         _searchIndexTask = null;
         _searchIndexTaskRoot = null;
-        _searchRequestVersion++;
         if (clearText)
         {
             ClearSearchTextSilently();
@@ -3384,6 +3430,8 @@ public partial class MainWindow : Window
         }
 
         StatusText.Text = FormatText(_statusKey, _statusArgs);
+        if (_skippedArchives > 0 && _statusKey is "SearchResults" or "SearchNoResults")
+            StatusText.Text += " · " + FormatText("SearchSkipped", _skippedArchives);
     }
 
     private void SetFolderStatus(ExplorerItem item)
@@ -3634,6 +3682,8 @@ public partial class MainWindow : Window
         try
         {
             await Task.Run(() => LoadContainerChildren(item));
+            if (item.Kind == ExplorerItemKind.RezArchive && _skippedArchives > 0)
+                ResetSearchState(clearText: false);
             SetStatus("LoadedItems", item.Children.Count, item.Name);
         }
         finally
@@ -3650,7 +3700,7 @@ public partial class MainWindow : Window
         BrowseFolderButton.IsEnabled = !isBusy;
         PackFolderButton.IsEnabled = !isBusy;
         SettingsButton.IsEnabled = !isBusy;
-        bool searchEnabled = !isBusy || keepSearchEnabled;
+        bool searchEnabled = !isBusy || (keepSearchEnabled && (_isSearchIndexReady || _searchIndexTaskRoot is not null));
         SearchTextBox.IsEnabled = searchEnabled;
         ClearSearchButton.IsEnabled = searchEnabled && SearchTextBox.Text.Length > 0;
         ContentFilterComboBox.IsEnabled = searchEnabled;
@@ -4157,7 +4207,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private static void LoadAllArchives(ExplorerItem rootItem)
+    private static void LoadAllArchives(ExplorerItem rootItem, bool skipUnreadable = false)
     {
         var archives = new List<ExplorerItem>();
         CollectArchiveItems(rootItem, archives);
@@ -4169,8 +4219,15 @@ public partial class MainWindow : Window
 
         Parallel.ForEach(archives, options, archive =>
         {
-            LoadContainerChildren(archive);
-            LoadAllRezDirectories(archive);
+            try
+            {
+                LoadContainerChildren(archive);
+                LoadAllRezDirectories(archive);
+            }
+            catch (Exception ex) when (skipUnreadable && ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                Debug.WriteLine(ex);
+            }
         });
     }
 
@@ -4190,7 +4247,7 @@ public partial class MainWindow : Window
 
     private static void LoadAllRezDirectories(ExplorerItem item)
     {
-        foreach (ExplorerItem child in item.Children.ToArray())
+        foreach (ExplorerItem child in item.Children)
         {
             if (child.Kind == ExplorerItemKind.RezDirectory)
             {
@@ -4414,12 +4471,7 @@ public partial class MainWindow : Window
         return Path.Combine(parts.Select(SanitizePathSegment).ToArray());
     }
 
-    private static string SanitizePathSegment(string value)
-    {
-        char[] invalidChars = Path.GetInvalidFileNameChars();
-        string sanitized = new string(value.Select(ch => invalidChars.Contains(ch) ? '_' : ch).ToArray()).Trim();
-        return string.IsNullOrWhiteSpace(sanitized) ? "_" : sanitized;
-    }
+    private static string SanitizePathSegment(string value) => RezArchivePaths.SanitizeSegment(value);
 
     private static string CombineRelativePath(string parent, string child)
     {

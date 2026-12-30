@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO;
 
 namespace CFRezManager;
@@ -6,6 +7,20 @@ namespace CFRezManager;
 // explicit so unrelated game versions are never searched accidentally.
 internal static class RezArchivePaths
 {
+    private static readonly SearchValues<char> Invalid = SearchValues.Create(Path.GetInvalidFileNameChars());
+
+    public static string SanitizeSegment(string value)
+    {
+        value = value.Trim();
+        if (value is "" or "." or "..") return "_";
+        if (!value.AsSpan().ContainsAny(Invalid)) return value;
+        return string.Create(value.Length, value, static (chars, source) =>
+        {
+            for (int i = 0; i < chars.Length; i++)
+                chars[i] = Invalid.Contains(source[i]) ? '_' : source[i];
+        });
+    }
+
     public static IEnumerable<string> Enumerate(string directories)
     {
         var roots = directories.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)

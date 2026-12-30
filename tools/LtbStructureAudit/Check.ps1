@@ -239,6 +239,8 @@ Check 'plain rerun still reports invalid files' ($LASTEXITCODE -eq 1)
 Check 'plain rerun clears stale channel records' (@(Import-Csv (Join-Path $channelReports 'channels.tsv') -Delimiter "`t").Count -eq 0 -and @(Import-Csv (Join-Path $channelReports 'keyframes.tsv') -Delimiter "`t").Count -eq 0 -and (Import-Csv (Join-Path $channelReports 'inspection.tsv') -Delimiter "`t").requested -eq 'false')
 $outputPath = if ([IO.Path]::IsPathRooted($Output)) { $Output } else { Join-Path $repo $Output }
 [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($outputPath))
-$checks | Export-Csv -LiteralPath $outputPath -Delimiter "`t" -NoTypeInformation -Encoding utf8
+$csvOptions = @{}
+if ($PSVersionTable.PSVersion.Major -lt 6) { $csvOptions.NoTypeInformation = $true }
+$checks | Export-Csv -LiteralPath $outputPath -Delimiter "`t" -Encoding utf8 @csvOptions
 Write-Output "$($checks.Count) structure checks passed. Results: $outputPath"
 exit 0
