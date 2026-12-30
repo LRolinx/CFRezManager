@@ -6,6 +6,8 @@ The [model viewer](../../README.en.md#features) binds the first compatible libra
 
 To check the [Blender menu](../../README.en.md#import-into-blender), right-click the generated `Shared_GR.ltb` in the manager. Expand **Blender** and check that **Import in New Window** and **Send to Add-on** are both visible and enabled. Close and reopen the menu, then repeat with a text file and check that **Blender** is hidden.
 
+The Blender export cases compare the default hand and forearm pixels with the first preview choice, then verify that an explicit second-row context overrides it.
+
 Run the optional Blender check against a generated fixture folder containing `row-0-GR.obj` and `missing.obj`. It tests both entry points in background mode, preservation of existing objects, UVs, packed images and missing resources. For native animation tests see [NativeSkinCheck](../NativeSkinCheck/README.md).
 
 ```powershell

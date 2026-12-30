@@ -673,7 +673,8 @@ internal static partial class LithTechObjExportCommand
 
         LithTechObjExportResult result = options.BlenderData
             ? LithTechObjExporter.ExportForBlender(options.OutputPath, sources,
-                batch is null ? null : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(options.OutputPath))!, "motions"))
+                batch is null ? null : Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(options.OutputPath))!, "motions"),
+                resourceRoot: batch is null ? root : null)
             : LithTechObjExporter.Export(options.OutputPath, sources, options.NativeCoordinates);
         if (result.MissingTextureCount > 0)
         {

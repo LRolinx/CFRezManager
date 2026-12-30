@@ -38,7 +38,10 @@ internal sealed record LithTechObjExportSource(
     Func<string, string, int, IReadOnlyList<string>>? MeshNameDerivedTextureContextSlotResolver = null,
     Func<string, int, IReadOnlyList<string>>? BatchMeshSlotResolver = null,
     string BatchBindingSource = "recorded-mesh-slot",
-    Func<string, int, string>? BatchBindingSourceResolver = null);
+    Func<string, int, string>? BatchBindingSourceResolver = null)
+{
+    internal IReadOnlyDictionary<LithTechMesh, string>? PreviewTextures { get; init; }
+}
 
 internal sealed record LithTechObjExportResult(
     string ObjPath,
@@ -143,13 +146,13 @@ internal static class LithTechObjExporter
     public static LithTechObjExportResult Export(string objPath, IReadOnlyList<LithTechObjExportSource> sources, bool nativeCoordinates = false)
         => ExportCore(objPath, sources, null, nativeCoordinates);
 
-    internal static LithTechObjExportResult ExportForBlender(string objPath, IReadOnlyList<LithTechObjExportSource> sources, string? motionDirectory = null)
+    internal static LithTechObjExportResult ExportForBlender(string objPath, IReadOnlyList<LithTechObjExportSource> sources, string? motionDirectory = null, ExplorerItem? resourceRoot = null)
     {
-        var rig = new BlenderRigWriter(sources);
-        return ExportCore(objPath, rig.Sources, rig, motionDirectory: motionDirectory);
+        var rig = new BlenderRigWriter(sources, resourceRoot);
+        return ExportCore(objPath, rig.Sources, rig, motionDirectory: motionDirectory, resourceRoot: resourceRoot);
     }
 
-    private static LithTechObjExportResult ExportCore(string objPath, IReadOnlyList<LithTechObjExportSource> sources, BlenderRigWriter? rig, bool nativeCoordinates = false, string? motionDirectory = null)
+    private static LithTechObjExportResult ExportCore(string objPath, IReadOnlyList<LithTechObjExportSource> sources, BlenderRigWriter? rig, bool nativeCoordinates = false, string? motionDirectory = null, ExplorerItem? resourceRoot = null)
     {
         if (sources.Count == 0)
         {
@@ -205,8 +208,10 @@ internal static class LithTechObjExporter
         int vertexCount = 0;
         int triangleCount = 0;
 
-        foreach (LithTechObjExportSource source in sources)
+        var preview = resourceRoot is null ? null : new PreviewTextureIndex(resourceRoot);
+        foreach (LithTechObjExportSource input in sources)
         {
+            var source = preview is null ? input : BindPreviewTextures(input, preview);
             foreach (LithTechMesh mesh in source.Document.Meshes)
             {
                 textureSlotReports.AddRange(ResolveTextureSlotReports(
@@ -356,6 +361,30 @@ internal static class LithTechObjExporter
             textureSlotReportPath);
     }
 
+    // Resolve one model at a time. Keep its physical references for the slot report
+    // and pass the decoded images straight to the PNG writer.
+    private static LithTechObjExportSource BindPreviewTextures(LithTechObjExportSource source, PreviewTextureIndex preview)
+    {
+        if (!string.IsNullOrWhiteSpace(source.TextureContext) || source.BatchMeshSlotResolver != null ||
+            !source.ResourcePath.EndsWith(".ltb", StringComparison.OrdinalIgnoreCase)) return source;
+
+        var meshes = source.Document.Meshes.Where(m => m.HasTextureCoordinates).ToArray();
+        if (meshes.Length == 0) return source;
+        var paths = new Dictionary<LithTechMesh, string>(ReferenceEqualityComparer.Instance);
+        var (_, images) = preview.Resolve(source.ResourcePath, meshes, source.Document, null,
+            0, 0, 0, CancellationToken.None, paths);
+        if (paths.Count == 0) return source;
+        var textures = new Dictionary<string, ImageSource>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < meshes.Length; i++)
+            if (paths.TryGetValue(meshes[i], out string? path) && images[i] is { } image)
+                textures[path] = image;
+        return source with
+        {
+            PreviewTextures = paths,
+            TextureResolver = path => textures.GetValueOrDefault(path) ?? source.TextureResolver?.Invoke(path)
+        };
+    }
+
     private static IReadOnlyList<ObjTextureSlotReport> ResolveTextureSlotReports(
         LithTechMesh mesh,
         LithTechObjExportSource source,
@@ -388,7 +417,12 @@ internal static class LithTechObjExporter
             IReadOnlyList<string> references;
             string resolverName;
             bool contextConflict = false;
-            if (source.BatchMeshSlotResolver is not null)
+            if (stageIndex == 0 && source.PreviewTextures?.TryGetValue(mesh, out var previewPath) == true)
+            {
+                references = [previewPath];
+                resolverName = "preview-default";
+            }
+            else if (source.BatchMeshSlotResolver is not null)
             {
                 references = source.BatchMeshSlotResolver(mesh.Name, skinSlotIndex);
                 resolverName = source.BatchBindingSourceResolver?.Invoke(mesh.Name, skinSlotIndex) ?? source.BatchBindingSource;
@@ -682,9 +716,10 @@ internal static class LithTechObjExporter
         List<ObjTextureReport> textureReports,
         int meshIndex)
     {
-        string textureKey = NormalizeTextureKey(mesh.TexturePath);
+        string? previewPath = source.PreviewTextures?.GetValueOrDefault(mesh);
+        string textureKey = NormalizeTextureKey(previewPath ?? mesh.TexturePath);
         IReadOnlyList<string> materialHints = mesh.MaterialHints ?? [];
-        bool hasModelSlotSpecificBindings = source.ModelTextureSlotMappingPresenceResolver is not null &&
+        bool hasModelSlotSpecificBindings = previewPath is null && source.ModelTextureSlotMappingPresenceResolver is not null &&
                                             source.ModelTextureSlotMappingPresenceResolver(source.ResourcePath);
         string materialHintKey = string.Join("|", materialHints.Take(8));
         var inferredTextureCandidates = new List<string>();
@@ -814,6 +849,11 @@ internal static class LithTechObjExporter
 
     internal static IEnumerable<string> EnumerateTextureCandidates(LithTechMesh mesh, LithTechObjExportSource source)
     {
+        if (source.PreviewTextures?.TryGetValue(mesh, out var previewPath) == true)
+        {
+            yield return previewPath;
+            yield break;
+        }
         var yielded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (source.BatchMeshSlotResolver is not null)
         {

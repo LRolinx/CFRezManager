@@ -12,4 +12,6 @@ The check creates a temporary folder, packs a nested directory and compares extr
 
 Search checks cover a locked archive, reopening it after release, case-insensitive terms across paths and filenames, type filtering, cancellation and result order across 140,000 entries. No game installation is required. The release workflow runs this check before publishing.
 
+For models with materials or animations in other archives, use the [Blender transfer check](../NativeSkinCheck/README.md#check-a-blender-transfer) with the full resource tree.
+
 The other checks cover [character contexts](../CharacterArmCheck/README.md), [LTB structure](../LtbStructureAudit/README.md), [native skin bindings](../NativeSkinCheck/README.md) and [texture selection](../TextureCopyCheck/README.md).

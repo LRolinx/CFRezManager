@@ -13,10 +13,15 @@ internal sealed class BlenderRigWriter
     internal IReadOnlyList<LithTechObjExportSource> Sources { get; }
     private readonly Dictionary<LithTechModelDocument, string> paths = new(ReferenceEqualityComparer.Instance);
 
-    internal BlenderRigWriter(IReadOnlyList<LithTechObjExportSource> sources)
+    internal BlenderRigWriter(IReadOnlyList<LithTechObjExportSource> sources, ExplorerItem? resourceRoot = null)
     {
         foreach (var source in sources) paths[source.Document] = source.ResourcePath;
         var native = sources.Where(s => s.Document.NativeSkeleton is { Count: > 0 }).ToArray();
+        var declarations = native.SelectMany(s => s.Document.NativeChildModels)
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var files = resourceRoot is null || declarations.Length == 0 ? [] :
+            MainWindow.FindMotionFiles(resourceRoot, declarations);
+        var decoded = new Dictionary<ExplorerItem, LithTechModelDocument?>();
         var attached = new HashSet<LithTechModelDocument>(ReferenceEqualityComparer.Instance);
         foreach (var parent in native.Where(s => s.Document.Meshes.Count > 0))
         {
@@ -25,13 +30,32 @@ internal sealed class BlenderRigWriter
             for (int i = 0; i < model.NativeChildModels.Count; i++)
             {
                 string reference = model.NativeChildModels[i].Replace('\\', '/').TrimStart('/');
+                if (reference.Length == 0) continue;
                 model.NativeResolvedChildPaths.TryGetValue(i + 1, out string? resolved);
-                // A motion library may contain its own reference meshes. Only
-                // consume an explicitly selected, unambiguous leaf declaration.
+                // Explicit selections take precedence. Do not replace conflicting
+                // selections or a batch-specific binding with another archive copy.
                 var candidates = native.Where(s => s.Document.NativeChildModels.Count == 0 &&
                     (resolved is not null
                         ? s.ResourcePath.Replace('\\', '/').Equals(resolved.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase)
                         : ("/" + s.ResourcePath.Replace('\\', '/')).EndsWith("/" + reference, StringComparison.OrdinalIgnoreCase))).ToArray();
+                if (candidates.Length == 0 && resolved is null)
+                {
+                    foreach (var file in files)
+                    {
+                        string path = file.OutputRelativePath.Replace('\\', '/');
+                        if (!("/" + path).EndsWith("/" + reference, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (!decoded.TryGetValue(file, out var library))
+                            decoded[file] = library = file.LoadModelPreview();
+                        if (library is not { NativeSkeleton.Count: > 1, NativeAnimations.Count: > 0, NativeChildModels.Count: 0 } ||
+                            !LithTechAnimation.MatchesChild(model, library, i + 1)) continue;
+
+                        // Import the declared clips, never the library's reference geometry.
+                        matches.Add((i + 1, library));
+                        paths[library] = path;
+                        break;
+                    }
+                    continue;
+                }
                 if (candidates.Length != 1) continue;
                 var motion = candidates[0].Document;
                 if (motion.NativeAnimations.Count == 0 || !LithTechAnimation.MatchesChild(model, motion, i + 1)) continue;

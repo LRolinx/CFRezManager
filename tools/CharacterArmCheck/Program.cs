@@ -77,6 +77,23 @@ static partial class Program
                 warnings.ToString().Contains("missing_texture_report.txt"));
         }
         Call("LithTechObjExportCommand", "LoadAllArchives", root);
+        foreach (var (name, row) in new[] { ("blender-default", 0), ("blender-context", 1) })
+        {
+            var command = new List<string> { "--export-obj", "--blender-data", "--root", source,
+                "--model", ModelPath, "--output", Path.Combine(run, name + ".obj") };
+            if (row == 1) command.AddRange(["--texture-context", "row:CharacterType.CFT#1:GR"]);
+            Check(name + " exports", (int)Call("LithTechObjExportCommand", "Run", (object)command.ToArray())! == 0);
+            string[] rows = File.ReadAllLines(Path.Combine(run, name + "_texture_slots.tsv"));
+            Check(name + " hand and forearm", rows.Length == 3);
+            foreach (string line in rows.Skip(1))
+            {
+                string[] fields = line.Split('\t');
+                string expected = Texture(row, "GR", fields[4] == "0" ? "Hand" : "Arm");
+                Check(name + " slot " + fields[4], fields[5] == (row == 0 ? "preview-default" : "context-slot")
+                    && Key(fields[6]) == Key(expected) && fields[8] == "exported"
+                    && PixelHash(Path.Combine(run, fields[7])) == PixelHash(Path.Combine(source, expected)));
+            }
+        }
         var resolver = (Func<string, string, int, IReadOnlyList<string>>)Call("LithTechModelTextureConfigIndex", "CreateTextureContextSlotResolver", root)!;
         foreach (int row in new[] { 0, 1 }) foreach (string side in new[] { "GR", "BL" })
         {

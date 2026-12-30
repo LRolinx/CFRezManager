@@ -49,6 +49,10 @@ The top bar counts unmatched parts. Open **Textures**, **Texture options** or th
 
 Right-click a model and expand the **Blender** submenu.
 
+LTB exports use the default skin, arm textures and archive source from the preview. Temporary selections and manual texture assignments stay in the viewer. New windows show textures immediately. Importing into an existing scene keeps its shading settings. Switch to Material Preview to see the textures.
+
+For external actions, the exporter checks the declared library paths, bone hierarchy and action bindings. An explicitly selected library takes priority. Select a rig or skinned mesh, press **N** and open **CF Rez**. Click the action name to switch clips. The panel lists any unlinked libraries.
+
 - **Import in New Window** starts Blender and imports the selection. Choose `blender.exe` the first time. Hold Shift while clicking this command to choose a different version.
 - **Send to Add-on** prepares the selection without opening a window. Install and enable [Blender/cf_rez_import.py](Blender/cf_rez_import.py) in Blender. In Object Mode, choose **File → Import → CF Rez Manager** to append the latest selection to the current scene.
 

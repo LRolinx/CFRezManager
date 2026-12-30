@@ -1397,7 +1397,7 @@ public sealed class ExplorerItem : INotifyPropertyChanged
         return value is >= 0x20 and <= 0x7E ? (char)value : '.';
     }
 
-    private LithTechModelDocument? LoadModelPreview()
+    internal LithTechModelDocument? LoadModelPreview()
     {
         try
         {

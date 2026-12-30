@@ -112,11 +112,13 @@ The register also records nine KingsMission target contexts on the AI racing Sil
 
 ## Check a Blender transfer
 
-Use one native model per output. For the external motion case add a second `--model` selecting one matching library.
+Use one native model per output. Use a root containing the model, textures and any declared motion libraries. The exporter finds a compatible library automatically. A second `--model` can select a particular library.
 
 ```powershell
-dotnet run --project CFRezManager.csproj -c Release -- --export-obj --blender-data --root "<snapshot>" --model Arm_WildWest_SP --output "D:\.Temp\arm.obj"
-blender --background --factory-startup --python-exit-code 1 --python tools/NativeSkinCheck/blender_pose_check.py -- "D:\.Temp\arm.obj"
+dotnet run --project CFRezManager.csproj -c Release -- --export-obj --blender-data --root "<snapshot>" --model Arm_WildWest_SP --output "F:\.Temp\arm.obj"
+blender --background --factory-startup --python-exit-code 1 --python tools/NativeSkinCheck/blender_pose_check.py -- "F:\.Temp\arm.obj"
 ```
+
+Add `--require-textures` before the OBJ path to require a linked rig, weights on every vertex, UVs and a packed base color image on each mesh.
 
 The background check compares evaluated Blender vertices with a separate calculation from the local key transforms, rest matrices and vertex weights. It uses first, middle and last keys. For more than 100 actions it samples the first, middle and last actions in file order. Use a clean fixture with unique mesh and action names.

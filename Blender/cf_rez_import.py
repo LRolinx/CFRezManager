@@ -1,7 +1,7 @@
 bl_info = {
     "name": "CF Rez Manager",
     "author": "CF Rez Manager",
-    "version": (1, 1, 0),
+    "version": (1, 2, 0),
     "blender": (4, 0, 0),
     "location": "File > Import > CF Rez Manager",
     "category": "Import-Export",
@@ -190,6 +190,20 @@ def import_selection(path, new_scene=False):
     for image in set(bpy.data.images) - images:
         if image.source == "FILE" and not image.packed_file:
             image.pack()
+    # Solid shading uses the active image node. Keep an existing scene's view settings.
+    if new_scene and meshes:
+        textured = False
+        for material in {m for obj in meshes for m in obj.data.materials if m and m.node_tree}:
+            for link in material.node_tree.links:
+                if (link.to_socket.identifier == "Base Color" and
+                        link.from_node.type == "TEX_IMAGE" and link.from_node.image):
+                    material.node_tree.nodes.active = link.from_node
+                    textured = True
+                    break
+        if textured and bpy.context.screen:
+            for area in bpy.context.screen.areas:
+                if area.type == "VIEW_3D":
+                    area.spaces.active.shading.color_type = "TEXTURE"
     if header:
         by_id = {obj.name[:12]: obj for obj in meshes}
         end = 1

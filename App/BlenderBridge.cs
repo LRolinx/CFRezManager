@@ -8,7 +8,7 @@ internal static class BlenderBridge
 {
     internal static string CreateOutputPath()
     {
-        string temp = Directory.Exists(@"D:\.Temp") ? @"D:\.Temp" : Path.GetTempPath();
+        string temp = Directory.Exists(@"F:\.Temp") ? @"F:\.Temp" : Path.GetTempPath();
         string folder = Path.Combine(temp, "CFRezManager", "Blender", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         return Path.Combine(folder, "selection.obj");

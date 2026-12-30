@@ -31,12 +31,15 @@ with tempfile.TemporaryDirectory() as temp:
     pointer.parent.mkdir()
     plugin = runpy.run_path(str(script))
     plugin["register"]()
+    views = [area.spaces.active for area in bpy.context.screen.areas if area.type == "VIEW_3D"]
+    original_colors = [view.shading.color_type for view in views]
     try:
         assert bpy.ops.import_scene.cf_rez_selection() == {"CANCELLED"}
         for name, missing in [("row-0-GR.obj", 0), ("missing.obj", 2)]:
             pointer.write_text(json.dumps({"path": str(fixture / name), "missing": missing}))
             before = set(bpy.context.scene.objects)
             assert bpy.ops.import_scene.cf_rez_selection() == {"FINISHED"}
+            assert [view.shading.color_type for view in views] == original_colors
             after = set(bpy.context.scene.objects)
             assert before <= after and len(after - before) == 2
             if not missing:
@@ -48,4 +51,6 @@ sys.argv = [sys.argv[0], "--", "--cf-rez-import", str(fixture / "row-0-GR.obj")]
 runpy.run_path(str(script), run_name="__main__")
 assert len(bpy.context.scene.objects) == 2
 verify(bpy.context.scene.objects)
+assert all(area.spaces.active.shading.color_type == "TEXTURE"
+           for area in bpy.context.screen.areas if area.type == "VIEW_3D")
 print("PASS Blender new scene, existing scene, packed textures and missing resources")

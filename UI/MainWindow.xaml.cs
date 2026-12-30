@@ -1262,7 +1262,7 @@ public partial class MainWindow : Window
 
         Dispatcher.Invoke(() => SetStatus("WritingModelObjExport"));
         LithTechObjExportResult result = forBlender
-            ? LithTechObjExporter.ExportForBlender(outputPath, sources)
+            ? LithTechObjExporter.ExportForBlender(outputPath, sources, resourceRoot: exportRoot)
             : LithTechObjExporter.Export(outputPath, sources);
         string mappingReportPath = result.MissingTextureCount == 0
             ? string.Empty
