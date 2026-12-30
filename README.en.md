@@ -6,6 +6,12 @@ Batch model and character skin export for Unity are documented in [docs/characte
 
 CF Rez Manager lets you browse, search, extract and repack LithTech and CrossFire REZ archives. It also opens loose files in extracted folders.
 
+## v1.4.0 Highlights
+
+- Batch convert between LTC and CSV, LTC and LTA, or LTA and LTB. The converter reads back each generated v25 LTB to validate it.
+- Model previews use Direct3D 11 skinning. Blender exports use the preview textures and link compatible external arm animations.
+- Fixed interrupted REZ rescans and searches. Reduced memory use during packing, extraction and BANK previews.
+
 ## Features
 
 - Search across archives, preview images and animated sprites, and play audio and individual FMOD BANK tracks.

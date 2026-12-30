@@ -63,18 +63,18 @@ jobs:
           name: "CF Rez Manager ${{ github.ref_name }}"
           files: release/CFRezManager-${{ github.ref_name }}-win-x64.zip
           body: |
-            ## v1.3.0 更新 / Highlights
+            ## v1.4.0 更新 / Highlights
 
-            - 支持预览带蒙皮的 LTB v25 骨骼动画。自动绑定第一份兼容的动作库并循环播放，可拖动时间轴、切换动作和模型。
-            - 支持将模型发送到 Blender 新窗口或追加到当前场景。兼容的 LTB 可导入骨架、蒙皮权重和动画。
-            - OBJ 导出缺少贴图时保留模型并提示检查其他 REZ 包。优化 LTB 搜索结果滚动和缩略图加载。
+            - 新增批量格式转换窗口，支持 LTC 与 CSV、LTA 互转，以及 LTA 与 LTB 双向转换。生成的 v25 LTB 会重新读入校验。
+            - 模型预览使用 Direct3D 11 蒙皮。Blender 导出沿用预览贴图，并关联兼容的外部手臂动作库。
+            - 修复 REZ 重扫和搜索中断，降低打包、解包与 BANK 预览的内存占用。
 
             解压整个 Windows x64 压缩包后运行 CFRezManager.exe。Blender 插件位于 Blender/cf_rez_import.py。
 
-            - Preview skeletal animation on supported skinned v25 LTB models. The viewer binds the first compatible motion library and starts playback. Scrub the timeline or cycle through clips and models.
-            - Send models to a new Blender window or append them to the current scene. Supported LTB files include bones, skin weights and animations.
-            - OBJ export keeps the model and warns about missing textures. Scrolling through LTB search results now defers thumbnail rendering.
+            - Batch convert between LTC and CSV, LTC and LTA, or LTA and LTB. The converter reads back each generated v25 LTB to validate it.
+            - Model previews use Direct3D 11 skinning. Blender exports use the preview textures and link compatible external arm animations.
+            - Fixed interrupted REZ rescans and searches. Reduced memory use during packing, extraction and BANK previews.
 
             Extract the full Windows x64 archive and run CFRezManager.exe. The Blender add-on is in Blender/cf_rez_import.py.
 
-            [中文说明](https://github.com/LRolinx/CFRezManager/blob/v1.3.0/README.md) · [English guide](https://github.com/LRolinx/CFRezManager/blob/v1.3.0/README.en.md)
+            [中文说明](https://github.com/LRolinx/CFRezManager/blob/v1.4.0/README.md) · [English guide](https://github.com/LRolinx/CFRezManager/blob/v1.4.0/README.en.md)
