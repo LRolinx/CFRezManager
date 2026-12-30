@@ -33,7 +33,10 @@ CF Rez Manager 用于浏览、搜索、解包和重新打包 LithTech / CrossFir
 
 ### 导入 Blender
 
-右键模型，选择 **Blender → 在新窗口中导入**，首次使用时选择 `blender.exe`。如需追加到当前场景，在 Blender 中安装并启用 [Blender/cf_rez_import.py](Blender/cf_rez_import.py)，在管理器中选择 **发送到插件**，再到 Blender 物体模式下选择 **文件 → 导入 → CF Rez Manager**。
+右键模型，展开 **Blender** 子菜单，选择导入方式。
+
+- **在新窗口中导入** 会启动 Blender 并导入模型。首次使用时选择 `blender.exe`。如需更换版本，按住 Shift 点击此项。
+- **发送到插件** 只准备模型，不会打开新窗口。在 Blender 中安装并启用 [Blender/cf_rez_import.py](Blender/cf_rez_import.py) 后，切换到物体模式，选择 **文件 → 导入 → CF Rez Manager**，将最近发送的模型追加到当前场景。
 
 ### 从源码运行
 

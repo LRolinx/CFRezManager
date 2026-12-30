@@ -33,7 +33,10 @@ CF Rez Manager lets you browse, search, extract and repack LithTech and CrossFir
 
 ### Import into Blender
 
-Select **Blender** in the context menu and choose a new window. Select `blender.exe` when prompted. To append to an existing scene, install and enable [Blender/cf_rez_import.py](Blender/cf_rez_import.py) in Blender, send the selection to the add-on, then choose **File → Import → CF Rez Manager** in Object Mode.
+Right-click a model and expand the **Blender** submenu.
+
+- **Import in New Window** starts Blender and imports the selection. Choose `blender.exe` the first time. Hold Shift while clicking this command to choose a different version.
+- **Send to Add-on** prepares the selection without opening a window. Install and enable [Blender/cf_rez_import.py](Blender/cf_rez_import.py) in Blender. In Object Mode, choose **File → Import → CF Rez Manager** to append the latest selection to the current scene.
 
 ### Run from source
 
