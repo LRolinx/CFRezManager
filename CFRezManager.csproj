@@ -54,6 +54,9 @@
     <PackageReference Include="Fmod5Sharp" Version="3.1.0" />
     <PackageReference Include="NVorbis" Version="0.10.5" />
     <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
+    <PackageReference Include="Vortice.DirectComposition" Version="3.8.3" />
+    <PackageReference Include="Vortice.D3DCompiler" Version="3.8.3" />
     <PackageReference Include="System.Text.Encoding.CodePages" Version="8.0.0" />
     <PackageReference Include="SharpCompress" Version="0.48.0" />
     <PackageReference Include="GrindCore.SharpCompress" Version="0.48.0" Aliases="GrindCoreSharpCompress" />

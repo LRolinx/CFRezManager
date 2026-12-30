@@ -31,6 +31,12 @@ CF Rez Manager lets you browse, search, extract and repack LithTech and CrossFir
 2. Select a folder containing REZ archives or loose files. For models that use textures or animations from other archives, select the game root folder.
 3. Double-click a file to preview it. Right-click a selection to export files or send models to Blender.
 
+### Model preview and textures
+
+The viewer keeps all decoded triangles and material slots. Hover over **Reset** to see the renderer and graphics adapter. With Direct3D 11 and DirectComposition, the GPU retains the active meshes and textures. Playback updates bone and camera data and presents frames directly to the compositor. Loading a model or changing a texture still requires an upload. The viewer falls back to WPF if the device is unavailable or the skeleton exceeds 1,024 nodes.
+
+The top bar counts unmatched parts. Open **Textures**, **Texture options** or the archive name, then choose **Assign texture to mesh** to load a local DTX, DDS, TGA or PNG for a part with UVs. **Restore automatic textures** clears all manual assignments. Switching models clears them as well. These choices leave source files and export settings unchanged.
+
 ### Import into Blender
 
 Right-click a model and expand the **Blender** submenu.

@@ -17,7 +17,7 @@ dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --export-model-batch '<�
 
 `--texture-inventory` 列出 `ModelTextures` 中的 DTX 文件。任务目录也可提供 `inferred-bindings.json`，格式与 `bindings.json` 相同。导出报告会将这些绑定标为推定。
 
-角色皮肤变体可单独导出，复用模型预览中的角色映射规则。
+角色皮肤变体可单独导出，复用模型预览中的自动匹配规则。预览窗口手动指定的本地贴图只在当前模型上生效，批量导出仍从清单和资源目录读取贴图。
 
 ```powershell
 dotnet .\bin\Release\net8.0-windows7.0\CFRezManager.dll --character-skin-export '<游戏目录>' '<清单.tsv>' '<输出目录>'

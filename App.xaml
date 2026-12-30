@@ -759,8 +759,11 @@
                                             BorderBrush="{DynamicResource AppBorderBrush}"
                                             BorderThickness="1"
                                             Padding="3">
-                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"
-                                                        KeyboardNavigation.TabNavigation="Cycle"/>
+                                        <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto"
+                                                      HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                                            <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle"
+                                                            KeyboardNavigation.TabNavigation="Cycle"/>
+                                        </ScrollViewer>
                                     </Border>
                                 </Popup>
                                 <Path x:Name="SubmenuArrow"
@@ -770,6 +773,9 @@
                                       Fill="{TemplateBinding Foreground}"
                                       Data="M 0 0 L 5 4 L 0 8 Z"
                                       Visibility="Collapsed"/>
+                                <Path x:Name="CheckMark" Margin="0,0,6,0" VerticalAlignment="Center"
+                                      Stroke="{TemplateBinding Foreground}" StrokeThickness="2"
+                                      Data="M 0 4 L 4 8 L 11 0" Visibility="Collapsed"/>
                                 <ContentPresenter ContentSource="Header"
                                                   RecognizesAccessKey="True"
                                                   HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -780,6 +786,9 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="HasItems" Value="True">
                                 <Setter TargetName="SubmenuArrow" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="CheckMark" Property="Visibility" Value="Visible"/>
                             </Trigger>
                             <Trigger Property="IsHighlighted" Value="True">
                                 <Setter TargetName="Root" Property="Background" Value="{DynamicResource AppItemHoverBrush}"/>

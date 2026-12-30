@@ -2815,7 +2815,7 @@ internal static class LithTechObjExporter
 
             string textureFileName = MakeUniqueName(SanitizeFileName(textureBaseName), usedTextureNames) + ".png";
             string textureOutputPath = Path.Combine(textureDirectory, textureFileName);
-            BitmapSource diffuseBitmap = RemoveUnusedZeroAlphaChannel(bitmap);
+            BitmapSource diffuseBitmap = LithTechModelTextureLoader.RemoveUnusedZeroAlphaChannel(bitmap);
             using (FileStream stream = File.Create(textureOutputPath))
             {
                 var encoder = new PngBitmapEncoder();
@@ -2839,38 +2839,6 @@ internal static class LithTechObjExporter
             exportedTextureByCandidate[NormalizeTextureKey(texturePath)] = null;
             return null;
         }
-    }
-
-    private static BitmapSource RemoveUnusedZeroAlphaChannel(BitmapSource bitmap)
-    {
-        if (bitmap.Format != PixelFormats.Bgra32 && bitmap.Format != PixelFormats.Pbgra32)
-        {
-            return bitmap;
-        }
-
-        BitmapSource bgraBitmap = bitmap.Format == PixelFormats.Bgra32
-            ? bitmap
-            : new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
-        int rowStride = checked(bgraBitmap.PixelWidth * 4);
-        byte[] row = new byte[rowStride];
-        for (int y = 0; y < bgraBitmap.PixelHeight; y++)
-        {
-            bgraBitmap.CopyPixels(new Int32Rect(0, y, bgraBitmap.PixelWidth, 1), row, rowStride, 0);
-            for (int alphaOffset = 3; alphaOffset < row.Length; alphaOffset += 4)
-            {
-                if (row[alphaOffset] != 0)
-                {
-                    return bitmap;
-                }
-            }
-        }
-
-        // Some game diffuse DTX files store valid RGB with an unused, all-zero
-        // alpha plane. Blender treats that plane as transparency on map_Kd,
-        // making an otherwise correctly mapped mesh appear black/invisible.
-        var opaqueBitmap = new FormatConvertedBitmap(bgraBitmap, PixelFormats.Bgr24, null, 0);
-        opaqueBitmap.Freeze();
-        return opaqueBitmap;
     }
 
     private static void WriteTextureReport(

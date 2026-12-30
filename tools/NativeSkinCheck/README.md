@@ -19,7 +19,9 @@ Run on Windows with the .NET 8 SDK:
 dotnet run --project tools/NativeSkinCheck -c Release
 ```
 
-The tool runs 108 checks without game files and writes `artifacts/native-skin-check/checks.tsv`. The original 63 cover direct draws, rigid effectors, global/remapped matrix palettes, slot 255 and node indices above 255, overlapping vertex ranges, per-corner overrides, unused vertices, multiple streams, raw/implicit weights and invalid ranges or skeletons. Another 27 cover native pose transforms and CPU skinning. Twelve check compression modes 0–3, key events, binding translation and truncated data. Ordinary geometry, UV sets, texture slots and render-style indices must remain unchanged. The shared texture mapper scopes CFT/LTC work to a requested model and reuses agreed slot layouts per physical group. The release workflow runs these checks before packaging.
+The tool runs 115 checks without game files and writes `artifacts/native-skin-check/checks.tsv`. The checks cover direct draws, rigid effectors, global and remapped matrix palettes, slot 255 and node indices above 255, overlapping vertex ranges, per-corner overrides, unused vertices, multiple streams, raw and implicit weights, invalid ranges, skeletons, native pose transforms and CPU skinning. They also exercise compression modes 0–3, key events, binding translation and truncated data. Ordinary geometry, UV sets, texture slots and render-style indices must remain unchanged. The release workflow runs these checks before packaging.
+
+On a Windows desktop with a Direct3D 11 adapter, run `dotnet run --project tools/NativeSkinCheck -c Release -- --gpu` for four additional checks. The offscreen window draws 99 parts with one shared texture, advances the pose and resizes without rebuilding WPF vertex positions. A skeleton above the shader limit exercises WPF fallback.
 
 ## Inspect a resource snapshot
 

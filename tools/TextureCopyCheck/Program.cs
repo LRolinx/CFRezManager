@@ -239,6 +239,42 @@ internal static class Program
             .CreateDelegate<Func<LithTechModelDocument, LithTechModelDocument?[], Dictionary<string, int>?>>();
         var torso = new LithTechMesh("Body", [new(0,0,0), new(1,0,0), new(0,1,0)], [0,1,2],
             [new(0,0), new(1,0), new(0,1)], TextureSlotIndices: [0], HasAuthoritativeTextureBindings: true);
+        var single = config.GetMethod("SingleSlotCandidate", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<string, Func<string, bool>, string?>>();
+        if (single("Models/WEAPONS/QV-Test_M", p => p.EndsWith("QV-Test.dtx")) != "ModelTextures/WEAPONS/QV-Test.dtx" ||
+            single("Models/WEAPONS/QV-Test_F", _ => true) != "ModelTextures/WEAPONS/QV-Test_F.dtx" ||
+            single("Models/WEAPONS/QV-Test_FX", p => p.EndsWith("QV-Test.dtx")) != null ||
+            single("Models/CHARACTER/QV-Test_M", _ => true) != null)
+            throw new Exception("Unexpected single-slot variant");
+        Results.Add("Weapon variant\texact before shared\texact before shared\tpassed");
+        var scope = config.GetMethod("NamedScope", BindingFlags.Static | BindingFlags.NonPublic)!
+            .CreateDelegate<Func<IReadOnlyList<LithTechMesh>, Func<string, bool>, string?>>();
+        var scopePart = torso with { Name = "Test_Scope", TextureSlotIndices = [3] };
+        if (scope([scopePart], _ => true) == null || scope([scopePart], _ => false) != null ||
+            scope([scopePart, scopePart with { Name = "Body" }], _ => true) != null ||
+            scope([scopePart with { TextureSlotIndices = [3, 4] }], _ => true) != null)
+            throw new Exception("Unexpected scope material");
+        Results.Add("Scope material\tdedicated slot\tdedicated slot\tpassed");
+        var matched = config.GetMethod("MatchedLimbPair", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var low = new[] { torso with { Name = "Hand_Low" }, torso with { Name = "arm_low", TextureSlotIndices = [1] } };
+        Func<string, bool> both = p => p.Equals(hand, StringComparison.OrdinalIgnoreCase) ||
+            p.Equals(arm, StringComparison.OrdinalIgnoreCase);
+        const string armPath = "ArmModel/Arm_Test_WOMAN_GR";
+        if (matched.Invoke(null, [armPath, low, both]) == null ||
+            matched.Invoke(null, [armPath, low, (Func<string, bool>)(p => p.Contains("_HAND_"))]) != null ||
+            matched.Invoke(null, [armPath, low.Append(torso).ToArray(), both]) != null)
+            throw new Exception("Ambiguous or incomplete arm pair");
+        Results.Add("Arm model pair\tboth roles required\tboth roles required\tpassed");
+        var diffuse = Loader.GetMethod("RemoveUnusedZeroAlphaChannel", BindingFlags.NonPublic | BindingFlags.Static)!
+            .CreateDelegate<Func<BitmapSource, BitmapSource>>();
+        BitmapSource Pixel(byte alpha) => BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32,
+            null, new byte[] { 12, 34, 56, alpha }, 4);
+        var partial = Pixel(128);
+        byte[] rgb = new byte[3];
+        diffuse(Pixel(0)).CopyPixels(rgb, 3, 0);
+        if (!rgb.SequenceEqual(new byte[] { 12, 34, 56 }) || diffuse(partial) != partial)
+            throw new Exception("Diffuse alpha handling changed color or partial transparency");
+        Results.Add("Diffuse alpha\tzero only\tzero only\tpassed");
         var exactBody = config.GetMethod("ExactViewBody", BindingFlags.Static | BindingFlags.NonPublic)!
             .CreateDelegate<Func<string, IReadOnlyList<LithTechMesh>, Func<string, bool>, string?>>();
         var surface = torso with { TextureSlotIndices = [2] };

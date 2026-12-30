@@ -304,6 +304,23 @@ internal static partial class LithTechModelTextureConfigIndex
             bool externalView = path.StartsWith("Models/Ampoule/PV-", StringComparison.OrdinalIgnoreCase);
             bool view = path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase);
             bool paired = namedPair || arms.Any(a => a.Paths.ContainsKey(0) && a.Paths.ContainsKey(1));
+            if (common.Count == 0 && skins.Length == 0 && arms.Length == 0 && slots is [0] &&
+                document.Meshes.All(m => m.HasAuthoritativeTextureBindings && m.TextureSlotIndices is [0]))
+            {
+                var single = SingleSlotCandidate(path, index.ResourcePaths.Contains) ?? MagazineCandidate(index, path, document);
+                if (single != null)
+                    return new([], [new PreviewSkin(Path.GetFileName(single), new Dictionary<int, string> { [0] = single })], [])
+                        { IsPalette = true };
+            }
+            bool inferred = false;
+            if (arms.Length == 0 && !common.ContainsKey(0) && !common.ContainsKey(1) &&
+                !skins.Any(s => s.Paths.ContainsKey(0) || s.Paths.ContainsKey(1)) &&
+                MatchedLimbPair(path, document.Meshes, index.ResourcePaths.Contains) is { } pairChoice)
+            {
+                arms = [pairChoice];
+                inferred = true;
+                if (!view) return new(common, skins, arms) { IsPalette = true };
+            }
             if (view || externalView && paired)
             {
                 if (namedPair && arms.Length == 0 && skins.Any(IsHandArmPair) &&
@@ -314,7 +331,6 @@ internal static partial class LithTechModelTextureConfigIndex
                     arms = skins.Where(IsHandArmPair).ToArray();
                     skins = skins.Where(s => !IsHandArmPair(s)).ToArray();
                 }
-                bool inferred = false;
                 if (namedPair && arms.Length == 0 && (limbSlots != null || missing.Contains(0) && missing.Contains(1)) &&
                     !skins.Any(s => s.Paths.ContainsKey(0) || s.Paths.ContainsKey(1)) &&
                     !common.ContainsKey(0) && !common.ContainsKey(1))
@@ -363,11 +379,29 @@ internal static partial class LithTechModelTextureConfigIndex
                     !arms.Any(a => a.Paths.ContainsKey(3)) &&
                     (common.ContainsKey(2) || skins.Any(s => s.Paths.ContainsKey(2))))
                 {
+                    string? Companion(string primary)
+                    {
+                        if (companions.Value.TryGetValue(primary, out var declared)) return declared;
+                        if (NamedScope(document.Meshes, index.ResourcePaths.Contains) is { } scope)
+                        {
+                            inferred = true;
+                            return scope;
+                        }
+                        if (slots.Any(s => s > 3) || !primary.EndsWith(".dtx", StringComparison.OrdinalIgnoreCase) ||
+                            !primary.StartsWith("ModelTextures/PLAYERVIEW/PV-", StringComparison.OrdinalIgnoreCase) ||
+                            document.Meshes.Any(m => m.TextureSlotIndices is [3, ..] &&
+                                (!m.HasAuthoritativeTextureBindings || m.TextureSlotIndices.Count != 1))) return null;
+                        string other = primary[..^4] + "_01.dtx";
+                        if (!index.ResourcePaths.Contains(other) || common.Values.Contains(other, StringComparer.OrdinalIgnoreCase))
+                            return null;
+                        inferred = true;
+                        return other;
+                    }
                     if (common.TryGetValue(2, out var primary) && !skins.Any(s => s.Paths.ContainsKey(3)) &&
-                        companions.Value.GetValueOrDefault(primary) is { } second)
+                        Companion(primary) is { } second)
                         common.Add(3, second);
                     else if (!common.ContainsKey(2))
-                        skins = skins.Select(s => WithViewCompanion(s, companions.Value)).ToArray();
+                        skins = skins.Select(s => WithViewCompanion(s, Companion)).ToArray();
                 }
                 return new(common, skins, arms)
                 {
@@ -413,11 +447,80 @@ internal static partial class LithTechModelTextureConfigIndex
         }
     }
 
-    private static PreviewSkin WithViewCompanion(PreviewSkin skin, Dictionary<string, string?> companions)
+    private static PreviewSkin WithViewCompanion(PreviewSkin skin, Func<string, string?> companion)
     {
         if (skin.Paths.ContainsKey(3) || !skin.Paths.TryGetValue(2, out var primary) ||
-            companions.GetValueOrDefault(primary) is not { } second) return skin;
+            companion(primary) is not { } second) return skin;
         return skin with { Paths = new Dictionary<int, string>(skin.Paths) { [3] = second } };
+    }
+
+    internal static string? SingleSlotCandidate(string path, Func<string, bool> exists)
+    {
+        if (path.StartsWith("Models/PLAYERVIEW/", StringComparison.OrdinalIgnoreCase))
+            return ViewTextureCandidate(path, exists) ?? SharedViewTexture(path, exists);
+        if (!path.StartsWith("Models/WEAPONS/QV-", StringComparison.OrdinalIgnoreCase)) return null;
+        string stem = "ModelTextures/" + path["Models/".Length..];
+        if (exists(stem + ".dtx")) return stem + ".dtx";
+        if (!stem.EndsWith("_M", StringComparison.OrdinalIgnoreCase) &&
+            !stem.EndsWith("_F", StringComparison.OrdinalIgnoreCase)) return null;
+        return exists(stem[..^2] + ".dtx") ? stem[..^2] + ".dtx" : null;
+    }
+
+    private static string? MagazineCandidate(TextureConfigIndex index, string path, LithTechModelDocument document)
+    {
+        if (!path.StartsWith("Models/WEAPONS/QV-", StringComparison.OrdinalIgnoreCase) ||
+            !path.EndsWith("_Magazine", StringComparison.OrdinalIgnoreCase)) return null;
+        int marker = path.IndexOf("_S_", StringComparison.OrdinalIgnoreCase);
+        if (marker < 0) return null;
+        string parent = path.Remove(marker, 2);
+        if (SingleSlotCandidate(parent, index.ResourcePaths.Contains) is not { } texture ||
+            GetPlayerViewArmTextureUvSignature(document, 0) is not { } signature) return null;
+        var copies = PreviewModelItems(index, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { parent })
+            .Where(item => item.FileExtension.Equals("ltb", StringComparison.OrdinalIgnoreCase)).ToArray();
+        var decoded = new Dictionary<string, LithTechModelDocument?>(StringComparer.OrdinalIgnoreCase);
+        return copies.Length > 0 && copies.All(copy =>
+            TryDecodeSlotInheritanceModel(copy, GetModelResourcePath(copy), decoded) is { } model &&
+            GetPlayerViewArmTextureUvSignature(model, 0) == signature) ? texture : null;
+    }
+
+    internal static string? NamedScope(IReadOnlyList<LithTechMesh> meshes, Func<string, bool> exists)
+    {
+        const string scope = "ModelTextures/PLAYERVIEW/Scope.dtx";
+        var parts = meshes.Where(m => m.TextureSlotIndices is [3, ..]).ToArray();
+        return parts.Length > 0 && parts.All(m => m.HasAuthoritativeTextureBindings && m.TextureSlotIndices is [3] &&
+            (m.Name.Equals("Scope", StringComparison.OrdinalIgnoreCase) ||
+             m.Name.EndsWith("_Scope", StringComparison.OrdinalIgnoreCase))) && exists(scope) ? scope : null;
+    }
+
+    internal static PreviewSkin? MatchedLimbPair(string path, IReadOnlyList<LithTechMesh> meshes, Func<string, bool> exists)
+    {
+        const string arm = "ArmModel/Arm_";
+        const string nano = "Models/PLAYERVIEW/Nano/ExplosiveNano/PV-ExplosiveNano_";
+        string prefix = "ModelTextures/PLAYERVIEW/", suffix, hand, forearm;
+        if (path.StartsWith(arm, StringComparison.OrdinalIgnoreCase))
+        {
+            suffix = path[arm.Length..];
+            if (suffix.EndsWith("_WOMAN_BL", StringComparison.OrdinalIgnoreCase) ||
+                suffix.EndsWith("_WOMAN_GR", StringComparison.OrdinalIgnoreCase))
+                suffix = suffix[..^9] + suffix[^3..];
+            hand = "Hand_Low";
+            forearm = "Arm_Low";
+        }
+        else if (path.StartsWith(nano, StringComparison.OrdinalIgnoreCase))
+        {
+            prefix += "Explosive_Nano/";
+            suffix = "ExplosiveNano_" + path[nano.Length..].Split('_')[0];
+            hand = "Hand001";
+            forearm = "Arm001";
+        }
+        else return null;
+        var limbs = meshes.Where(m => m.TextureSlotIndices is [0 or 1, ..]).ToArray();
+        if (limbs.Length != 2 || !limbs.All(m => m.HasAuthoritativeTextureBindings && m.HasTextureCoordinates) ||
+            !limbs.Any(m => m.TextureSlotIndices is [0] && m.Name.Equals(hand, StringComparison.OrdinalIgnoreCase)) ||
+            !limbs.Any(m => m.TextureSlotIndices is [1] && m.Name.Equals(forearm, StringComparison.OrdinalIgnoreCase))) return null;
+        string first = prefix + "FVIEW_HAND_" + suffix + ".dtx", second = prefix + "FVIEW_ARM_" + suffix + ".dtx";
+        return exists(first) && exists(second)
+            ? new PreviewSkin(suffix, new Dictionary<int, string> { [0] = first, [1] = second }) : null;
     }
 
     private static bool IsBreakSceneCopy(string path) =>
@@ -1088,7 +1191,7 @@ internal static partial class LithTechModelTextureConfigIndex
         return parent;
     }
 
-    private static readonly string[] ViewModeTags = ["_chg", "_ChangeMode", "_Carbine", "_ExtendMag", "_Scope", "_Silencer"];
+    private static readonly string[] ViewModeTags = ["_chg", "_ChangeMode", "_Carbine", "_ExtendMag", "_Scope", "_Silencer", "_ODrive"];
 
     private static void AddMatchingBaseSlots(TextureConfigIndex index, ModelTextureSlotDictionary dictionary,
         string path, LithTechModelDocument document, int[] missing, PreviewSkin[] skins, Dictionary<int, string> common)

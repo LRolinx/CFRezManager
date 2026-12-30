@@ -2,6 +2,12 @@
 
 `asset-mapping-register.tsv` is a versioned reference record of confirmed model-to-texture slots and table-declared relationships. Published packages include it under `docs/`. The runtime resolver does not load this register; unverified rows do not change export behavior.
 
+## Preview coverage
+
+The viewer keeps the original mesh slots and UVs when displaying large models. Additional candidates include matching hand and forearm pairs, single-slot weapon variants, numbered secondary textures and dedicated scope meshes. Magazine variants can inherit a texture when all base copies agree on mesh names, render styles and UV triangles. Manual texture assignments stay in the preview window.
+
+In a local sample of 140 LTB models, 569 of 591 meshes with UVs resolved an image, up from 549. The number of models with every such mesh textured rose from 121 to 129. This measures image availability. The register still requires separate evidence for the intended material on each slot.
+
 ## Status
 
 - `exported-slot`: the focused OBJ export's texture-slot report marked this model, mesh, and slot as exported.

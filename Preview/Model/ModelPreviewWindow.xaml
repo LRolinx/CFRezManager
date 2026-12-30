@@ -71,7 +71,7 @@
             </Grid>
         </Border>
 
-        <Viewport3D x:Name="ModelViewport"
+        <Grid x:Name="InputSurface" Background="Transparent"
                     ClipToBounds="True"
                     Focusable="True"
                     KeyDown="ModelViewport_KeyDown"
@@ -81,6 +81,8 @@
                     MouseLeftButtonDown="ModelViewport_MouseLeftButtonDown"
                     MouseRightButtonDown="ModelViewport_MouseRightButtonDown"
                     MouseMove="ModelViewport_MouseMove"
-                    MouseWheel="ModelViewport_MouseWheel"/>
+                    MouseWheel="ModelViewport_MouseWheel">
+            <Viewport3D x:Name="ModelViewport"/>
+        </Grid>
     </DockPanel>
 </Window>

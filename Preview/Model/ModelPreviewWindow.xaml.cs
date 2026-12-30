@@ -50,6 +50,9 @@ public partial class ModelPreviewWindow : Window
                 Timeline.Value = (Timeline.Value + delta) % Timeline.Maximum;
         };
         ModelViewport.Camera = _camera;
+        Loaded += (_, _) => { FitPose(); RequestFrame(); };
+        InputSurface.SizeChanged += (_, _) => RequestFrame();
+        InputSurface.IsVisibleChanged += (_, _) => RequestFrame();
         DisplayModel(fileName, document, modelInfo, textureResolver);
     }
 
@@ -59,18 +62,20 @@ public partial class ModelPreviewWindow : Window
         bool animate = document.NativeSkeleton is { Count: > 0 } &&
             (document.NativeAnimations.Count > 0 || document.NativeChildModels.Count > 0) &&
             document.Meshes.Any(m => m.NativeSkinning is { IsDecoded: true });
-        LithTechModelDocument renderDocument = animate && document.VertexCount <= 120_000 && document.TriangleCount <= 80_000
-            ? document : LithTechThumbnailGeometryReducer.ReduceForInteractivePreview(document);
+        // Sampling into thumbnail buckets drops triangles, UVs and material slots.
+        _bounds = LithTechModelSceneBuilder.CalculateBounds(document);
+        _fallbackMeshes.Clear();
         var updates = new List<Action<LithTechNativePose?>>();
         _pendingTextures.Clear();
-        var scene = LithTechModelSceneBuilder.CreateScene(renderDocument, textureResolver,
-            renderDocument.NativeAnimations.Count > 0 || renderDocument.NativeChildModels.Count > 0 ? updates : null,
-            _pendingTextures);
+        var scene = LithTechModelSceneBuilder.CreateScene(document, textureResolver,
+            animate ? updates : null, _pendingTextures, _bounds, animate || _useWpf ? null : _fallbackMeshes);
 
         _textureLoad?.Cancel();
         SkinButton.Visibility = Visibility.Collapsed;
         SkinButton.ContextMenu = null;
         _materials = null;
+        _assigned.Clear();
+        _automatic = new ImageSource?[_pendingTextures.Count];
         _skinIndex = _armIndex = _sourceIndex = 0;
         _version++;
         Pause();
@@ -85,20 +90,35 @@ public partial class ModelPreviewWindow : Window
         MotionBar.IsEnabled = true;
         LibraryButton.ContextMenu = null;
         LibraryButton.ToolTip = PreviewInfoText.ToolTip = null;
+        _pose = null;
+        _scene = new ModelVisual3D { Content = scene };
+        _geometryChanged = true;
         ModelViewport.Children.Clear();
-        ModelViewport.Children.Add(new ModelVisual3D { Content = scene });
+        if (_gpu == null) ModelViewport.Children.Add(_scene);
 
         ResetCameraState();
         UpdateCamera();
 
-        PreviewInfoText.Text = FormatDisplayInfo(document, renderDocument, modelInfo);
+        PreviewInfoText.Text = modelInfo ?? FormatDocumentInfo(document);
         if (_updates.Count > 0) InitializePlayback();
-        else if (animate || document.NativeAnimationError is not null)
+        else
         {
-            PreviewInfoText.Text = LocalizedText.T("ModelAnimationUnavailable") + " · " + PreviewInfoText.Text;
-            PreviewInfoText.ToolTip = document.NativeAnimationError;
+            FitPose();
+            if (animate || document.NativeAnimationError is not null)
+            {
+                PreviewInfoText.Text = LocalizedText.T("ModelAnimationUnavailable") + " · " + PreviewInfoText.Text;
+                PreviewInfoText.ToolTip = document.NativeAnimationError;
+            }
         }
         Title = $"{fileName} - {document.Name}";
+        _textureInfo = PreviewInfoText.Text;
+        if (_pendingTextures.Count > 0)
+        {
+            SkinButton.Content = LocalizedText.T("PreviewSkins") + " ▾";
+            SkinButton.Visibility = Visibility.Visible;
+            SkinButton.ToolTip = null;
+            SkinButton.IsEnabled = true;
+        }
     }
 
     private int _version, _modelIndex;
@@ -172,6 +192,7 @@ public partial class ModelPreviewWindow : Window
         _camera.FieldOfView = 45;
         _camera.NearPlaneDistance = 0.01;
         _camera.FarPlaneDistance = 1000;
+        RequestFrame();
     }
 
     private void ModelViewport_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -288,6 +309,8 @@ public partial class ModelPreviewWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        _gpu?.Dispose();
+        _gpu = null;
         _textureLoad?.Cancel();
         _timer.Stop();
         EndFreeLook();
@@ -304,8 +327,8 @@ public partial class ModelPreviewWindow : Window
 
         _isFreeLookActive = true;
         _lastMovementRenderingTime = null;
-        ModelViewport.Focus();
-        ModelViewport.CaptureMouse();
+        InputSurface.Focus();
+        InputSurface.CaptureMouse();
         Mouse.OverrideCursor = System.Windows.Input.Cursors.None;
         CenterMouseInViewport();
         StartMovementRendering();
@@ -323,9 +346,9 @@ public partial class ModelPreviewWindow : Window
         _lastMovementRenderingTime = null;
         _pressedKeys.Clear();
         StopMovementRendering();
-        if (ModelViewport.IsMouseCaptured)
+        if (InputSurface.IsMouseCaptured)
         {
-            ModelViewport.ReleaseMouseCapture();
+            InputSurface.ReleaseMouseCapture();
         }
 
         Mouse.OverrideCursor = null;
@@ -473,22 +496,4 @@ public partial class ModelPreviewWindow : Window
     {
         return $"{document.StorageDescription} | {document.Meshes.Count:N0} mesh | {document.VertexCount:N0} vertices | {document.TriangleCount:N0} triangles";
     }
-
-    private static string FormatDisplayInfo(
-        LithTechModelDocument originalDocument,
-        LithTechModelDocument renderDocument,
-        string? modelInfo)
-    {
-        string info = modelInfo ?? FormatDocumentInfo(originalDocument);
-        if (ReferenceEquals(originalDocument, renderDocument) ||
-            originalDocument.Meshes.Count == renderDocument.Meshes.Count &&
-            originalDocument.VertexCount == renderDocument.VertexCount &&
-            originalDocument.TriangleCount == renderDocument.TriangleCount)
-        {
-            return info;
-        }
-
-        return $"{info} | rendering {renderDocument.Meshes.Count:N0} mesh / {renderDocument.VertexCount:N0} vertices / {renderDocument.TriangleCount:N0} triangles";
-    }
-
 }

@@ -119,9 +119,10 @@ public partial class ModelPreviewWindow
     // keeping the same transform during playback so root motion is visible.
     private void FitPose()
     {
-        if (_updates.Count == 0) return;
-        var visual = (ModelVisual3D)ModelViewport.Children[0];
-        var box = visual.Content.Bounds;
+        var visual = _scene;
+        if (_gpu != null)
+            foreach (var update in _updates) update(_pose);
+        var box = _updates.Count == 0 ? _bounds.NormalizedBox : visual.Content.Bounds;
         if (box.IsEmpty) return;
         double radius = new Vector3D(box.SizeX, box.SizeY, box.SizeZ).Length / 2;
         if (!double.IsFinite(radius) || radius < 1e-8) return;
@@ -131,6 +132,7 @@ public partial class ModelPreviewWindow
         transform.Translate(new Vector3D(-box.X - box.SizeX / 2, -box.Y - box.SizeY / 2, -box.Z - box.SizeZ / 2));
         transform.Scale(new Vector3D(scale, scale, scale));
         visual.Transform = new MatrixTransform3D(transform);
+        RequestFrame();
     }
 
     private void Play_Click(object sender, RoutedEventArgs e) => TogglePlayback();
@@ -184,13 +186,18 @@ public partial class ModelPreviewWindow
                 pose = LithTechPoseEvaluator.Evaluate(_document.NativeSkeleton!, clip.Sample(from), clip.Sample(to),
                     fraction, translation);
             }
-            foreach (var update in _updates) update(pose);
+            _pose = pose;
+            if (_gpu == null)
+                foreach (var update in _updates) update(pose);
+            RequestFrame();
         }
         catch (InvalidDataException ex)
         {
             Pause();
             PlayButton.IsEnabled = false;
+            _pose = null;
             foreach (var update in _updates) update(null);
+            RequestFrame();
             TimeText.Text = T("ModelAnimationUnavailable");
             TimeText.ToolTip = ex.Message;
         }

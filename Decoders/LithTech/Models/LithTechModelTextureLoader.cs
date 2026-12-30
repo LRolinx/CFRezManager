@@ -751,7 +751,39 @@ internal static class LithTechModelTextureLoader
         return expectedHash is not null;
     }
 
-    private static ImageSource? TryReadLocalTexture(string filePath)
+    internal static BitmapSource RemoveUnusedZeroAlphaChannel(BitmapSource bitmap)
+    {
+        if (bitmap.Format != PixelFormats.Bgra32 && bitmap.Format != PixelFormats.Pbgra32)
+        {
+            return bitmap;
+        }
+
+        BitmapSource bgraBitmap = bitmap.Format == PixelFormats.Bgra32
+            ? bitmap
+            : new FormatConvertedBitmap(bitmap, PixelFormats.Bgra32, null, 0);
+        int rowStride = checked(bgraBitmap.PixelWidth * 4);
+        byte[] row = new byte[rowStride];
+        for (int y = 0; y < bgraBitmap.PixelHeight; y++)
+        {
+            bgraBitmap.CopyPixels(new System.Windows.Int32Rect(0, y, bgraBitmap.PixelWidth, 1), row, rowStride, 0);
+            for (int alphaOffset = 3; alphaOffset < row.Length; alphaOffset += 4)
+            {
+                if (row[alphaOffset] != 0)
+                {
+                    return bitmap;
+                }
+            }
+        }
+
+        // Some game diffuse DTX files store valid RGB with an unused, all-zero
+        // alpha plane. Renderers treat that plane as transparency,
+        // making an otherwise correctly mapped mesh appear black/invisible.
+        var opaqueBitmap = new FormatConvertedBitmap(bgraBitmap, PixelFormats.Bgr24, null, 0);
+        opaqueBitmap.Freeze();
+        return opaqueBitmap;
+    }
+
+    internal static ImageSource? TryReadLocalTexture(string filePath)
     {
         try
         {

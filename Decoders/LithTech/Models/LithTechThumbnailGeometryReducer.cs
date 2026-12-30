@@ -5,9 +5,6 @@ internal static class LithTechThumbnailGeometryReducer
     private const int DefaultMaxTriangles = 24_000;
     private const int DefaultMaxVertices = 48_000;
     private const int DefaultMaxOutputMeshes = 6;
-    private const int InteractiveMaxTriangles = 80_000;
-    private const int InteractiveMaxVertices = 120_000;
-    private const int InteractiveMaxOutputMeshes = 96;
 
     public static LithTechModelDocument ReduceForThumbnail(
         LithTechModelDocument document,
@@ -16,16 +13,6 @@ internal static class LithTechThumbnailGeometryReducer
         int maxOutputMeshes = DefaultMaxOutputMeshes)
     {
         return Reduce(document, maxTriangles, maxVertices, maxOutputMeshes, "thumbnail sample");
-    }
-
-    public static LithTechModelDocument ReduceForInteractivePreview(LithTechModelDocument document)
-    {
-        return Reduce(
-            document,
-            InteractiveMaxTriangles,
-            InteractiveMaxVertices,
-            InteractiveMaxOutputMeshes,
-            "interactive sample");
     }
 
     private static LithTechModelDocument Reduce(

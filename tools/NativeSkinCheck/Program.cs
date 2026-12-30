@@ -24,16 +24,19 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
-        string output = "artifacts/native-skin-check", resources = "", poses = ""; bool vertices = false;
+        string output = "artifacts/native-skin-check", resources = "", poses = ""; bool vertices = false, gpu = false;
         for (int i = 0; i < args.Length; i++)
             if (args[i] == "--output" && i + 1 < args.Length) output = args[++i];
             else if (args[i] == "--resources" && i + 1 < args.Length) resources = args[++i];
             else if (args[i] == "--vertices") vertices = true;
+            else if (args[i] == "--gpu") gpu = true;
             else if (args[i] == "--poses" && i + 1 < args.Length) poses = args[++i];
-            else throw new ArgumentException("Expected --resources <snapshot>, --output <directory>, --vertices or --poses <channel-report>.");
+            else throw new ArgumentException("Expected --resources <snapshot>, --output <directory>, --vertices, --gpu or --poses <channel-report>.");
         if (poses.Length > 0 && resources.Length == 0) throw new ArgumentException("Pose inspection requires a resource snapshot.");
         Directory.CreateDirectory(output);
-        RunChecks(); File.WriteAllLines(Path.Combine(output, "checks.tsv"), Checks);
+        RunChecks();
+        if (gpu) CheckGpuPreview();
+        File.WriteAllLines(Path.Combine(output, "checks.tsv"), Checks);
         Console.WriteLine($"{Checks.Count - 1} native skin checks passed.");
         if (resources.Length > 0) NativePoseAudit.Reset(output);
         int result = resources.Length == 0 ? 0 : Audit(resources, output, vertices, poses.Length > 0);
@@ -303,6 +306,68 @@ static class Program
         var plain = new ModelPreviewWindow("static", Decode(Make().Data));
         Check("static preview hides playback", ((Border)plain.FindName("MotionBar")).Visibility == Visibility.Collapsed);
         plain.Close();
+    }
+
+    static void CheckGpuPreview()
+    {
+        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+        static object? Field(object value, string name) => value.GetType().GetField(name, fields)!.GetValue(value);
+        static void Flush() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+            System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() => { }));
+        var document = Decode(MakeAnimation(2));
+        var mesh = document.Meshes.Single();
+        var uv = mesh.Vertices.Select((_, i) => new LithTechVector2(i % 2, i / 2 % 2)).ToArray();
+        mesh = mesh with { TexturePath = "test.png", TextureCoordinates = uv, TextureCoordinateSets = [uv] };
+        var image = System.Windows.Media.Imaging.BitmapSource.Create(1, 1, 96, 96,
+            System.Windows.Media.PixelFormats.Bgra32, null, new byte[] { 20, 100, 180, 255 }, 4);
+        image.Freeze();
+        var window = new ModelPreviewWindow("GPU", document with { Meshes = Enumerable.Repeat(mesh, 99).ToArray() },
+            textureResolver: _ => image)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -4000, ShowActivated = false
+        };
+        try
+        {
+            window.Show();
+            Flush();
+            var renderer = Field(window, "_gpu") ?? throw new Exception("Direct3D 11 unavailable or failed to draw");
+            ((Button)window.FindName("PlayButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("all 99 parts reach the GPU", ((System.Collections.IList)Field(renderer, "_parts")!).Count == 99);
+            Check("one GPU texture for all shared materials", ((System.Collections.IDictionary)Field(renderer, "_textures")!).Count == 1);
+            var scene = (Model3DGroup)((ModelVisual3D)Field(window, "_scene")!).Content;
+            var geometry = (MeshGeometry3D)scene.Children.OfType<GeometryModel3D>().First().Geometry;
+            var positions = geometry.Positions;
+            var pose = Field(renderer, "_lastPose");
+            ((Slider)window.FindName("Timeline")).Value = 25;
+            window.Width -= 100;
+            Flush();
+            Check("GPU animation and resize leave WPF vertices untouched", Field(window, "_gpu") == renderer &&
+                Field(renderer, "_lastPose") != pose && geometry.Positions == positions);
+        }
+        finally { window.Close(); }
+
+        // Force the palette limit, including the deferred static mesh path.
+        var oversized = document with
+        {
+            NativeAnimations = [], NativeChildModels = [], Meshes = [mesh],
+            NativeSkeleton = Enumerable.Repeat(document.NativeSkeleton![0], 1025).ToArray()
+        };
+        var fallback = new ModelPreviewWindow("Fallback", oversized, textureResolver: _ => image)
+        {
+            WindowStartupLocation = WindowStartupLocation.Manual, Left = -4000, ShowActivated = false
+        };
+        try
+        {
+            fallback.Show();
+            Flush();
+            var view = (Viewport3D)fallback.FindName("ModelViewport");
+            var scene = (Model3DGroup)((ModelVisual3D)view.Children[0]).Content;
+            var part = scene.Children.OfType<GeometryModel3D>().Single();
+            Check("WPF fallback restores geometry and texture", Field(fallback, "_gpu") == null &&
+                ((MeshGeometry3D)part.Geometry).TriangleIndices.SequenceEqual(mesh.TriangleIndices) &&
+                part.Material is DiffuseMaterial { Brush: System.Windows.Media.ImageBrush brush } && brush.ImageSource == image);
+        }
+        finally { fallback.Close(); }
     }
 
     static byte[] MakeAnimation(int mode)
