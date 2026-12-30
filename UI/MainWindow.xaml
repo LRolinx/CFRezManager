@@ -339,31 +339,13 @@
                         Click="PackFolderButton_Click"
                         Padding="14,7"
                         Margin="0,0,8,0"/>
+                <Button x:Name="ConverterButton" Click="Converter_Click"
+                        Padding="14,7" Margin="0,0,8,0"/>
                 <Button x:Name="SettingsButton"
                         Content="设置..."
                         Click="SettingsButton_Click"
                         Padding="14,7"
                         Margin="0,0,8,0"/>
-            </StackPanel>
-
-            <StackPanel DockPanel.Dock="Right"
-                        Orientation="Horizontal"
-                        VerticalAlignment="Center">
-                <TextBlock x:Name="SearchLabelText"
-                           Text="Search:"
-                           VerticalAlignment="Center"
-                           Margin="0,0,6,0"/>
-                <TextBox x:Name="SearchTextBox"
-                         Width="280"
-                         Padding="8,5"
-                         VerticalContentAlignment="Center"
-                         TextChanged="SearchTextBox_TextChanged"/>
-                <Button x:Name="ClearSearchButton"
-                        Content="X"
-                        Click="ClearSearchButton_Click"
-                        IsEnabled="False"
-                        Padding="10,5"
-                        Margin="6,0,0,0"/>
             </StackPanel>
 
             <TextBlock x:Name="HeaderText"
@@ -373,6 +355,18 @@
                        FontSize="17"
                        FontWeight="SemiBold"
                        TextTrimming="CharacterEllipsis"/>
+
+            <Grid x:Name="SearchSpace">
+                <DockPanel HorizontalAlignment="Right" VerticalAlignment="Center"
+                           Width="{Binding ActualWidth, ElementName=SearchSpace}" MaxWidth="366">
+                    <TextBlock x:Name="SearchLabelText" Text="Search:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <Button x:Name="ClearSearchButton" DockPanel.Dock="Right" Content="X"
+                            Click="ClearSearchButton_Click" IsEnabled="False" Padding="10,5" Margin="6,0,0,0"/>
+                    <TextBox x:Name="SearchTextBox" Padding="8,5" VerticalContentAlignment="Center"
+                             TextChanged="SearchTextBox_TextChanged"/>
+                </DockPanel>
+            </Grid>
+
         </DockPanel>
 
         <Border Grid.Row="1"
@@ -457,6 +451,7 @@
                                 <MenuItem x:Name="ExportCftMenuItem"
                                           Header="导出 XLSX..."
                                           Click="ExportCftMenuItem_Click"/>
+                                <MenuItem x:Name="ConverterMenuItem" Click="Converter_Click"/>
                                 <Separator x:Name="PreviewMenuSeparator"/>
                                 <MenuItem x:Name="LocateFileMenuItem"
                                           Header="定位到文件"

@@ -31,6 +31,24 @@ CF Rez Manager lets you browse, search, extract and repack LithTech and CrossFir
 2. Select a folder containing REZ archives or loose files. For models that use textures or animations from other archives, select the game root folder.
 3. Double-click a file to preview it. Right-click a selection to export files or send models to Blender.
 
+### File conversion
+
+Double-click `CFRezConverter.cmd` beside the executable to open the converter on its own. In the manager, click **Convert** or right-click selected files, folders or REZ archives and choose **Convert**. To preload paths, run `CFRezManager.exe --converter "D:\Input" "D:\model.ltb"`.
+
+Drop files or folders, choose an output folder and click **Convert**. Automatic mode sends LTC to CSV. Choose **LTC → LTA** to extract the original text. A specific conversion skips unrelated inputs. The input limit is 128 MiB per file. Duplicate names get a number. Cancelling finishes the current file. Hover over a result for its full path or error.
+
+| Input | Output | Details |
+| --- | --- | --- |
+| LTC | CSV, LTA | Editable fields in CSV or the original decoded bytes in LTA |
+| CSV, LTA | LTC | CrossFire or standard LithTech. Automatic mode uses the CSV storage field when present and otherwise defaults to CrossFire |
+| LTB | LTA | Built-in support for v25 models, including readable LOD0 meshes, first UV set, material slots, skeleton, skin weights and embedded skeletal animations |
+| CFT | XLSX | Spreadsheet export |
+| DTX, DDS, TGA, image BIN | PNG | First frame for multi-frame images |
+
+**Editing LTC settings** works one source line per CSV row. Edit `Key` and `Value`, keeping string quotes, row order, other columns and first-row encoding information intact. Import columns as text and save as UTF-8 CSV. For characters outside the original code page, change the first record's `Encoding` to `UTF-8`. Ordinary comma-separated tables are compressed as supplied without inferring a game configuration schema.
+
+**LTB conversion** omits extra LODs, additional UV sets, original normals and sockets. External motion libraries remain references. Use OBJ export or Blender import for textured models.
+
 ### Search and extraction
 
 Separate keywords with spaces to match archive names, folders and filenames together. Search ignores case and runs in the background. Typing again or clearing the field cancels the previous query. The status bar shows how many archives could not be read. Once a locked archive becomes available, open it again or reselect the folder. Reselect the folder after replacing a REZ file at the same path.

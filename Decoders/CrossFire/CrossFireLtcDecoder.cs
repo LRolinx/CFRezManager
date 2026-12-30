@@ -53,13 +53,15 @@ internal static class CrossFireLtcDecoder
             return false;
         }
 
-        unlocked = new byte[data.Length];
-        for (int i = 0; i < data.Length; i++)
-        {
-            unlocked[i] = (byte)(data[i] ^ CrossFireLtcXorKey[i & 15]);
-        }
-
+        unlocked = (byte[])data.Clone();
+        TransformCrossFirePayload(unlocked);
         return true;
+    }
+
+    internal static void TransformCrossFirePayload(byte[] data)
+    {
+        for (int i = 0; i < data.Length; i++)
+            data[i] ^= CrossFireLtcXorKey[i & 15];
     }
 
     public static bool TryDecodeText(

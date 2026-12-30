@@ -90,6 +90,8 @@ internal static class LocalizedText
 
     public static event EventHandler? LanguageChanged;
 
+    internal static string Pick(string chinese, string english) => _useEnglish ? english : chinese;
+
     public static void SetLanguage(string? languageCode)
     {
         bool useEnglish = string.Equals(languageCode, "en", StringComparison.OrdinalIgnoreCase);

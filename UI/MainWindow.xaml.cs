@@ -280,6 +280,7 @@ public partial class MainWindow : Window
             ["BrowseFolder"] = ("选择文件夹...", "Select Folder..."),
             ["ExtractAll"] = ("全部导出...", "Extract All..."),
             ["PackFolder"] = ("打包文件夹...", "Pack Folder..."),
+            ["ConvertFiles"] = ("格式转换…", "Convert…"),
             ["HeaderDefault"] = ("选择一个文件夹扫描 REZ 资源包", "Choose a folder to scan REZ archives"),
             ["Contents"] = ("内容", "Contents"),
             ["ContentFilterTooltip"] = ("按内容类型过滤", "Filter by content type"),
@@ -901,6 +902,37 @@ public partial class MainWindow : Window
         {
             ShowError("BlenderFailed", ex);
         }
+    }
+
+    private async void Converter_Click(object sender, RoutedEventArgs e)
+    {
+        ConversionSource[]? sources = null;
+        if (sender == ConverterMenuItem)
+        {
+            var selected = GetSelectedExplorerItems();
+            SetBusy(true);
+            SetStatus("PreparingRezArchives");
+            try
+            {
+                sources = await Task.Run(() => BuildConversionSources(selected));
+                SetStatus("Ready");
+            }
+            catch (Exception ex) { ShowError("ExtractFailed", ex); return; }
+            finally { SetBusy(false); }
+        }
+        new ConverterWindow(sources) { Owner = this }.ShowDialog();
+    }
+
+    private static ConversionSource[] BuildConversionSources(IReadOnlyCollection<ExplorerItem> selected)
+    {
+        LoadItemsForExtraction(selected);
+        var raw = new ResourceExportOptions(new Dictionary<string, ResourceExportMode>());
+        return BuildExtractionJobs(selected, false, raw)
+            .Where(job => FormatConversion.Supports(job.Item.FileExtension))
+            .Select(job => new ConversionSource(
+                job.Item.Kind == ExplorerItemKind.LocalFile ? job.Item.SourcePath : job.Item.OutputRelativePath,
+                job.SourceRelativePath, () => ReadExplorerFileBytes(job.Item, ConversionSource.MaxBytes)))
+            .ToArray();
     }
 
     private async void ExportCftMenuItem_Click(object sender, RoutedEventArgs e)
@@ -2738,7 +2770,11 @@ public partial class MainWindow : Window
         ExportCftMenuItem.Visibility = canExportCft ? Visibility.Visible : Visibility.Collapsed;
         ExportCftMenuItem.IsEnabled = !_isBusy && canExportCft;
         ExportCftMenuItem.Header = T("ExportCft");
+        ConverterMenuItem.Visibility = selectedItems.Any(item => item.IsContainer || FormatConversion.Supports(item.FileExtension))
+            ? Visibility.Visible : Visibility.Collapsed;
+        ConverterMenuItem.IsEnabled = !_isBusy;
         PreviewMenuSeparator.Visibility = OpenPreviewMenuItem.Visibility == Visibility.Visible ||
+                                          ConverterMenuItem.Visibility == Visibility.Visible ||
                                           DecodeBankMenuItem.Visibility == Visibility.Visible ||
                                           ExportObjMenuItem.Visibility == Visibility.Visible ||
                                           ExportCftMenuItem.Visibility == Visibility.Visible
@@ -3315,6 +3351,7 @@ public partial class MainWindow : Window
         BrowseFolderButton.Content = T("BrowseFolder");
         ExtractAllButton.Content = T("ExtractAll");
         PackFolderButton.Content = T("PackFolder");
+        ConverterButton.Content = ConverterMenuItem.Header = T("ConvertFiles");
         SettingsButton.Content = T("Settings");
         ContentsHeaderText.Text = T("Contents");
         FilterAllItem.Content = T("FilterAll");
@@ -3712,6 +3749,7 @@ public partial class MainWindow : Window
     {
         BrowseFolderButton.IsEnabled = !_isBusy;
         PackFolderButton.IsEnabled = !_isBusy;
+        ConverterButton.IsEnabled = !_isBusy;
         SettingsButton.IsEnabled = !_isBusy;
         ExtractAllButton.IsEnabled = !_isBusy && _rootItem is not null && (_archiveCount > 0 || _extractableFileCount > 0);
     }

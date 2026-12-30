@@ -138,6 +138,12 @@ public partial class App : System.Windows.Application
 
         LocalizedText.UseSavedLanguage();
         ThemeManager.ApplySavedTheme();
+        if (e.Args.FirstOrDefault() == "--converter")
+        {
+            MainWindow = new ConverterWindow(paths: e.Args.Skip(1).ToArray());
+            MainWindow.Show();
+            return;
+        }
         ThumbnailDiskCache.TryClearLegacyCache();
 
         var mainWindow = new MainWindow();

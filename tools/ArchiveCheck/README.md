@@ -1,5 +1,7 @@
 # Archive and search checks
 
+To verify [file conversion](../../README.en.md#file-conversion) on an archive, select a supported entry in the browser, choose **Convert** and compare its output with the same loose file.
+
 [CF Rez Manager](../../README.en.md) · [搜索与解包](../../README.md#搜索与解包)
 
 Run from the repository root on Windows with the .NET 8 SDK.

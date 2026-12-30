@@ -8,26 +8,8 @@ internal static class DecodedImageExporter
 {
     public static bool TryWritePng(byte[] data, string extension, string outputPath)
     {
-        BitmapSource? bitmap = TryDecode(data, ResourceExportOptions.NormalizeExtension(extension));
-        if (bitmap is null)
-        {
-            return false;
-        }
-
-        byte[] pngData;
-        try
-        {
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(bitmap));
-            using var output = new MemoryStream();
-            encoder.Save(output);
-            pngData = output.ToArray();
-        }
-        catch
-        {
-            return false;
-        }
-
+        byte[]? pngData = TryEncodePng(data, extension);
+        if (pngData is null) return false;
         string? outputDirectory = Path.GetDirectoryName(outputPath);
         if (!string.IsNullOrWhiteSpace(outputDirectory))
         {
@@ -36,6 +18,28 @@ internal static class DecodedImageExporter
 
         File.WriteAllBytes(outputPath, pngData);
         return true;
+    }
+
+    internal static byte[]? TryEncodePng(byte[] data, string extension)
+    {
+        BitmapSource? bitmap = TryDecode(data, ResourceExportOptions.NormalizeExtension(extension));
+        if (bitmap is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bitmap));
+            using var output = new MemoryStream();
+            encoder.Save(output);
+            return output.ToArray();
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static BitmapSource? TryDecode(byte[] data, string extension)

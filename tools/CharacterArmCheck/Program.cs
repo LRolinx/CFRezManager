@@ -172,6 +172,7 @@ static partial class Program
         RunAiChecks(run);
         RunCharacterPvChecks(run);
         RunLtaChecks(run);
+        RunConversionChecks(run);
         RunOtherCftChecks(run);
         RunVariantValidationChecks(run);
         RunCftFloatChecks(run);

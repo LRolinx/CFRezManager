@@ -28,9 +28,6 @@ internal static class CftSpreadsheetExporter
     {
         if (!Path.GetExtension(outputPath).Equals(".xlsx", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The output file must have the .xlsx extension.", nameof(outputPath));
-        if (table.Rows.Count > 1_048_575 || table.Columns.Count > 16_383)
-            throw new InvalidDataException("The CFT table exceeds the XLSX row or column limit.");
-
         string path = Path.GetFullPath(outputPath);
         string directory = Path.GetDirectoryName(path)!;
         Directory.CreateDirectory(directory);
@@ -38,25 +35,7 @@ internal static class CftSpreadsheetExporter
         try
         {
             using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (var archive = new ZipArchive(stream, ZipArchiveMode.Create))
-            {
-                WriteContentTypes(archive);
-                WriteRelationships(archive, "_rels/.rels", [("rId1", "officeDocument", "xl/workbook.xml")]);
-                WriteRelationships(archive, "xl/_rels/workbook.xml.rels", [("rId1", "worksheet", "worksheets/sheet1.xml"), ("rId2", "styles", "styles.xml")]);
-                WriteXml(archive, "xl/workbook.xml", writer =>
-                {
-                    writer.WriteStartElement("workbook", SheetNamespace);
-                    writer.WriteAttributeString("xmlns", "r", null, RelationshipNamespace);
-                    writer.WriteStartElement("sheets", SheetNamespace);
-                    writer.WriteStartElement("sheet", SheetNamespace);
-                    writer.WriteAttributeString("name", "Data");
-                    writer.WriteAttributeString("sheetId", "1");
-                    writer.WriteAttributeString("r", "id", RelationshipNamespace, "rId1");
-                    writer.WriteEndElement(); writer.WriteEndElement(); writer.WriteEndElement();
-                });
-                WriteStyles(archive);
-                WriteWorksheet(archive, table);
-            }
+                WriteWorkbook(table, stream);
 
             File.Move(temporaryPath, path, overwrite: true);
         }
@@ -66,6 +45,30 @@ internal static class CftSpreadsheetExporter
         }
 
         return new(path, table.Rows.Count, table.Columns.Count + 1);
+    }
+
+    internal static void WriteWorkbook(CrossFireCftTable table, Stream stream)
+    {
+        if (table.Rows.Count > 1_048_575 || table.Columns.Count > 16_383)
+            throw new InvalidDataException("The CFT table exceeds the XLSX row or column limit.");
+
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
+        WriteContentTypes(archive);
+        WriteRelationships(archive, "_rels/.rels", [("rId1", "officeDocument", "xl/workbook.xml")]);
+        WriteRelationships(archive, "xl/_rels/workbook.xml.rels", [("rId1", "worksheet", "worksheets/sheet1.xml"), ("rId2", "styles", "styles.xml")]);
+        WriteXml(archive, "xl/workbook.xml", writer =>
+        {
+            writer.WriteStartElement("workbook", SheetNamespace);
+            writer.WriteAttributeString("xmlns", "r", null, RelationshipNamespace);
+            writer.WriteStartElement("sheets", SheetNamespace);
+            writer.WriteStartElement("sheet", SheetNamespace);
+            writer.WriteAttributeString("name", "Data");
+            writer.WriteAttributeString("sheetId", "1");
+            writer.WriteAttributeString("r", "id", RelationshipNamespace, "rId1");
+            writer.WriteEndElement(); writer.WriteEndElement(); writer.WriteEndElement();
+        });
+        WriteStyles(archive);
+        WriteWorksheet(archive, table);
     }
 
     private static void WriteXml(ZipArchive archive, string name, Action<XmlWriter> write)
