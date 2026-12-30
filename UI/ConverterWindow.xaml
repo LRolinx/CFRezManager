@@ -75,7 +75,7 @@
                 <StackPanel Grid.Row="1" x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
                     <TextBlock x:Name="DropLabel" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                     <TextBlock Margin="0,9,0,0" Foreground="{DynamicResource AppSubtleTextBrush}"
-                               Text="LTC  ↔  CSV      LTC  ↔  LTA      LTB  →  LTA      CFT  →  XLSX"/>
+                               Text="CSV  ↔  LTC  ↔  LTA  ↔  LTB      CFT  →  XLSX"/>
                     <TextBlock HorizontalAlignment="Center" Margin="0,4,0,0" Foreground="{DynamicResource AppSubtleTextBrush}"
                                Text="DTX / DDS / TGA / BIN  →  PNG"/>
                 </StackPanel>

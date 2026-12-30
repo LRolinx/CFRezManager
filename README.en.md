@@ -41,13 +41,18 @@ Drop files or folders, choose an output folder and click **Convert**. Automatic 
 | --- | --- | --- |
 | LTC | CSV, LTA | Editable fields in CSV or the original decoded bytes in LTA |
 | CSV, LTA | LTC | CrossFire or standard LithTech. Automatic mode uses the CSV storage field when present and otherwise defaults to CrossFire |
-| LTB | LTA | Built-in support for v25 models, including readable LOD0 meshes, first UV set, material slots, skeleton, skin weights and embedded skeletal animations |
+| LTB | LTA | Export D3D v9 model version 25 meshes and motion libraries to editable text |
+| LTA | LTB | Compile a v25 model and validate the result by reopening it. Supports rigid parts and up to four bone influences per vertex |
 | CFT | XLSX | Spreadsheet export |
 | DTX, DDS, TGA, image BIN | PNG | First frame for multi-frame images |
 
 **Editing LTC settings** works one source line per CSV row. Edit `Key` and `Value`, keeping string quotes, row order, other columns and first-row encoding information intact. Import columns as text and save as UTF-8 CSV. For characters outside the original code page, change the first record's `Encoding` to `UTF-8`. Ordinary comma-separated tables are compressed as supplied without inferring a game configuration schema.
 
-**LTB conversion** omits extra LODs, additional UV sets, original normals and sockets. External motion libraries remain references. Use OBJ export or Blender import for textured models.
+**Choose the LTA output** in the Conversion menu. Automatic mode uses **LTA → LTC** to compress the text as supplied. Choose **LTA → LTB** to compile an `lt-model-0` model or a legacy file with separate shape and hierarchy sections. Configuration files, worlds and render styles are not models.
+
+**Model conversion** supports bone hierarchies, bind matrices, skin weights, skeletal tracks, key events, animation masks, sockets, oriented boxes, child references and bindings. Meshes can retain multiple LODs, normals, up to four UV sets, vertex colors, tangent frames, texture slots, render style indices and priority. Keep the external textures and motion libraries with the model.
+
+LTB strings use CP949. Recompilation repacks vertex streams, splits UV or skin seams and writes floating-point animation channels. File sizes can change. Vertex animation is unsupported. Keep the source until you have checked materials and playback in the target engine.
 
 ### Search and extraction
 

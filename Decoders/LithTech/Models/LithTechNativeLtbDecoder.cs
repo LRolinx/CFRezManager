@@ -1,8 +1,12 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Numerics;
 using System.Text;
 
 namespace CFRezManager;
+
+internal sealed record LtbLodGroup(string Name, float[] Distances, uint Minimum, uint Maximum, int?[] MeshIndices);
+internal readonly record struct LtbBasis(Vector3 Tangent, Vector3 Binormal);
 
 /// <summary>
 /// Reads the native D3D LTB piece/LOD stream. The legacy preview parser predates
@@ -32,6 +36,7 @@ internal static class LithTechNativeLtbDecoder
     private const uint VertexBasisVectors = 0x100;
     private const uint RenderObjectRigidMesh = 4;
     private const uint RenderObjectSkelMesh = 5;
+    private const uint RenderObjectNullMesh = 7;
 
     static LithTechNativeLtbDecoder()
     {
@@ -58,6 +63,20 @@ internal static class LithTechNativeLtbDecoder
         out string? errorMessage)
         => TryDecodeCore(data, fallbackName, storageDescription, sourceByteCount, decodedByteCount, true, out document, out errorMessage);
 
+    // The preview needs LOD0 only. Conversion also captures the other pieces,
+    // material channels and vertex attributes needed to rebuild the model.
+    internal static bool TryDecodeForConversion(byte[] data, string name, out LithTechModelDocument? model, out string? error)
+    {
+        byte[]? prepared = LzmaAloneDecoder.TryPrepareData(data);
+        if (prepared is null)
+        {
+            model = null;
+            error = "Native model compression could not be decoded.";
+            return false;
+        }
+        return TryDecodeCore(prepared, name, "Native LTB", data.Length, prepared.Length, true, out model, out error, forConversion: true);
+    }
+
     private static bool TryDecodeCore(
         ReadOnlySpan<byte> data,
         string fallbackName,
@@ -66,7 +85,8 @@ internal static class LithTechNativeLtbDecoder
         int decodedByteCount,
         bool captureSkinning,
         out LithTechModelDocument? document,
-        out string? errorMessage)
+        out string? errorMessage,
+        bool forConversion = false)
     {
         document = null;
         errorMessage = null;
@@ -120,7 +140,9 @@ internal static class LithTechNativeLtbDecoder
         }
 
         // The command string is length-prefixed and is followed by radius and OBB count.
-        if (!TryReadString(data, ref position, out _) ||
+        if (!TryReadString(data, ref position, out string command) ||
+            !TryReadSingle(data, position, out float radius) ||
+            (forConversion && !float.IsFinite(radius)) ||
             !TrySkip(data, ref position, sizeof(float)) ||
             !TryReadUInt32(data, position, out uint obbCount))
         {
@@ -129,6 +151,7 @@ internal static class LithTechNativeLtbDecoder
         }
 
         position += sizeof(uint);
+        byte[] obbs = [];
         if (obbCount != 0)
         {
             // Version 25 files use a 68-byte serialized OBB record. This was
@@ -148,6 +171,7 @@ internal static class LithTechNativeLtbDecoder
                 errorMessage = "Native LTB OBB record block is truncated.";
                 return false;
             }
+            if (forConversion) obbs = data.Slice(position - (int)obbByteCount, (int)obbByteCount).ToArray();
         }
 
         if (!TryReadUInt32(data, position, out uint pieceCount) ||
@@ -170,7 +194,10 @@ internal static class LithTechNativeLtbDecoder
                     return false;
                 }
                 document = LithTechAnimationReader.Attach(
-                    new LithTechModelDocument(fallbackName, [], storageDescription, sourceByteCount, decodedByteCount),
+                    new LithTechModelDocument(fallbackName, [], storageDescription, sourceByteCount, decodedByteCount)
+                    {
+                        NativeCommand = command, NativeRadius = radius, NativeObbs = obbs
+                    },
                     data[position..], allocations, skeletonOnly);
                 return true;
             }
@@ -195,6 +222,7 @@ internal static class LithTechNativeLtbDecoder
         }
 
         var meshes = new List<LithTechMesh>((int)Math.Min(pieceCount, 128));
+        var groups = forConversion ? new List<LtbLodGroup>((int)pieceCount) : null;
         ulong parsedLodCount = 0;
 
         for (uint pieceIndex = 0; pieceIndex < pieceCount; pieceIndex++)
@@ -210,6 +238,7 @@ internal static class LithTechNativeLtbDecoder
 
             position += sizeof(uint);
             parsedLodCount += lodCount;
+            int lodTable = position;
             if (parsedLodCount > allocatedLodCount ||
                 !TrySkip(data, ref position, checked((int)lodCount * sizeof(float) + sizeof(uint) * 2)))
             {
@@ -217,6 +246,24 @@ internal static class LithTechNativeLtbDecoder
                 return false;
             }
 
+            int?[]? lodMeshes = null;
+            if (groups is not null)
+            {
+                var distances = new float[lodCount];
+                for (int i = 0; i < distances.Length; i++)
+                {
+                    distances[i] = BinaryPrimitives.ReadSingleLittleEndian(data[(lodTable + i * sizeof(float))..]);
+                    if (!float.IsFinite(distances[i]))
+                    {
+                        errorMessage = $"Invalid LOD distance in '{pieceName}'.";
+                        return false;
+                    }
+                }
+                lodMeshes = new int?[lodCount];
+                groups.Add(new LtbLodGroup(pieceName, distances,
+                    BinaryPrimitives.ReadUInt32LittleEndian(data[(position - 8)..]),
+                    BinaryPrimitives.ReadUInt32LittleEndian(data[(position - 4)..]), lodMeshes));
+            }
             for (uint lodIndex = 0; lodIndex < lodCount; lodIndex++)
             {
                 // LOD preamble: texture count, four texture IDs, render style, byte priority,
@@ -248,6 +295,7 @@ internal static class LithTechNativeLtbDecoder
                     return false;
                 }
 
+                byte renderPriority = data[position - 1];
                 position += sizeof(uint);
                 if (!TryReadUInt32(data, position, out uint objectSize) || objectSize > int.MaxValue)
                 {
@@ -265,18 +313,21 @@ internal static class LithTechNativeLtbDecoder
                 }
 
                 int objectEnd = (int)objectEndLong;
-                if (lodIndex == 0 && renderObjectType is RenderObjectRigidMesh or RenderObjectSkelMesh)
+                if ((lodIndex == 0 || forConversion) && renderObjectType is RenderObjectRigidMesh or RenderObjectSkelMesh)
                 {
+                    string meshName = lodIndex == 0 ? pieceName : $"{pieceName}_{lodIndex - 1}";
                     int[] activeTextureSlotIndices = textureSlotIndices.Take((int)textureCount).ToArray();
                     bool parsedMesh = renderObjectType == RenderObjectRigidMesh
-                        ? TryReadRigidMesh(data, objectBodyStart, objectEnd, pieceName, activeTextureSlotIndices, out LithTechMesh? mesh, out string? meshError)
-                        : TryReadSkelMesh(data, objectBodyStart, objectEnd, pieceName, activeTextureSlotIndices, out mesh, out meshError);
+                        ? TryReadRigidMesh(data, objectBodyStart, objectEnd, meshName, activeTextureSlotIndices, forConversion, out LithTechMesh? mesh, out string? meshError)
+                        : TryReadSkelMesh(data, objectBodyStart, objectEnd, meshName, activeTextureSlotIndices, forConversion, out mesh, out meshError);
                     if (parsedMesh &&
                         mesh is not null)
                     {
+                        if (lodMeshes is not null) lodMeshes[lodIndex] = meshes.Count;
                         meshes.Add(mesh with
                         {
                             RenderStyleIndex = renderStyleIndex,
+                            RenderPriority = renderPriority,
                             HasAuthoritativeTextureBindings = true,
                             NativeSkinning = captureSkinning
                                 ? LithTechNativeSkinReader.Read(data, objectBodyStart, objectEnd, renderObjectType, (int)allocatedNodeCount, mesh)
@@ -288,6 +339,11 @@ internal static class LithTechNativeLtbDecoder
                         errorMessage = meshError;
                         return false;
                     }
+                }
+                else if (forConversion && renderObjectType != RenderObjectNullMesh)
+                {
+                    errorMessage = $"Unsupported LTB render object {renderObjectType} in '{pieceName}' LOD {lodIndex}.";
+                    return false;
                 }
 
                 position = objectEnd;
@@ -312,13 +368,17 @@ internal static class LithTechNativeLtbDecoder
             return false;
         }
 
-        if (meshes.Count == 0)
+        if (meshes.Count == 0 && !forConversion)
         {
             errorMessage = "Native LTB piece table parsed, but it contains no supported skinned LOD0 meshes.";
             return false;
         }
 
-        var model = new LithTechModelDocument(fallbackName, meshes, storageDescription, sourceByteCount, decodedByteCount);
+        var model = new LithTechModelDocument(fallbackName, meshes, storageDescription, sourceByteCount, decodedByteCount)
+        {
+            NativeCommand = command, NativeRadius = radius, NativeObbs = obbs,
+            NativeLodGroups = groups is null ? [] : groups
+        };
         if (captureSkinning)
         {
             var parsed = new List<LithTechSkeletonNode>();
@@ -565,6 +625,7 @@ internal static class LithTechNativeLtbDecoder
         int bodyEnd,
         string meshName,
         IReadOnlyList<int> textureSlotIndices,
+        bool forConversion,
         out LithTechMesh? mesh,
         out string? errorMessage)
     {
@@ -662,6 +723,7 @@ internal static class LithTechNativeLtbDecoder
             cursor,
             skinningPrefixBytes,
             textureSlotIndices,
+            forConversion,
             out mesh,
             out errorMessage);
     }
@@ -672,6 +734,7 @@ internal static class LithTechNativeLtbDecoder
         int bodyEnd,
         string meshName,
         IReadOnlyList<int> textureSlotIndices,
+        bool forConversion,
         out LithTechMesh? mesh,
         out string? errorMessage)
     {
@@ -721,6 +784,7 @@ internal static class LithTechNativeLtbDecoder
             cursor,
             skinningPrefixBytes: 0,
             textureSlotIndices,
+            forConversion,
             out mesh,
             out errorMessage);
     }
@@ -735,6 +799,7 @@ internal static class LithTechNativeLtbDecoder
         int cursor,
         int skinningPrefixBytes,
         IReadOnlyList<int> textureSlotIndices,
+        bool forConversion,
         out LithTechMesh? mesh,
         out string? errorMessage)
     {
@@ -860,6 +925,11 @@ internal static class LithTechNativeLtbDecoder
             }
         }
 
+        if (forConversion && unavailableUvSets.Contains(true))
+        {
+            errorMessage = $"Invalid or conflicting UV channels in '{meshName}'.";
+            return false;
+        }
         IReadOnlyList<IReadOnlyList<LithTechVector2>?>? textureCoordinateSets =
             textureCoordinatesBySet.Any(coordinates => coordinates is not null)
                 ? textureCoordinatesBySet.Select(coordinates => (IReadOnlyList<LithTechVector2>?)coordinates).ToArray()
@@ -891,7 +961,64 @@ internal static class LithTechNativeLtbDecoder
             TextureCoordinateSourceStreamIndex = textureCoordinateSourceStreamIndices[0],
             TextureCoordinateSourceStreamIndices = textureCoordinateSets is null ? null : textureCoordinateSourceStreamIndices
         };
+        if (forConversion)
+        {
+            for (int i = 0; i < streams.Length; i++)
+            {
+                if (!TryReadAttributes(data, streams[i], streamFlags[i], mesh, out var enriched))
+                {
+                    errorMessage = $"Invalid or conflicting vertex attributes in '{meshName}'.";
+                    return false;
+                }
+                mesh = enriched;
+            }
+        }
         return true;
+    }
+
+    private static bool TryReadAttributes(ReadOnlySpan<byte> data, VertexStreamLayout stream, uint flags,
+        LithTechMesh mesh, out LithTechMesh enriched)
+    {
+        enriched = mesh;
+        if ((flags & (VertexNormal | VertexDiffuse | VertexBasisVectors)) == 0) return true;
+        int count = mesh.Vertices.Count;
+        var normals = (flags & VertexNormal) != 0 ? new Vector3[count] : null;
+        var colors = (flags & VertexDiffuse) != 0 ? new uint[count] : null;
+        var basis = (flags & VertexBasisVectors) != 0 ? new LtbBasis[count] : null;
+        // The normal follows the position and skin data. Diffuse is just
+        // before the UVs, and tangent/binormal are the last six floats.
+        int normalOffset = stream.TextureCoordinateOffset - (colors is null ? 0 : 4) - 12;
+        for (int i = 0; i < count; i++)
+        {
+            var vertex = data.Slice(stream.Offset + i * stream.Stride, stream.Stride);
+            if (normals is not null && !ReadVector(vertex[normalOffset..], out normals[i])) return false;
+            if (colors is not null)
+                colors[i] = BinaryPrimitives.ReadUInt32LittleEndian(vertex[(stream.TextureCoordinateOffset - 4)..]);
+            if (basis is not null)
+            {
+                if (!ReadVector(vertex[^24..], out var tangent) || !ReadVector(vertex[^12..], out var binormal))
+                    return false;
+                basis[i] = new LtbBasis(tangent, binormal);
+            }
+        }
+        if (normals is not null && mesh.NativeNormals is not null && !normals.SequenceEqual(mesh.NativeNormals)
+            || colors is not null && mesh.NativeColors is not null && !colors.SequenceEqual(mesh.NativeColors)
+            || basis is not null && mesh.NativeBasis is not null && !basis.SequenceEqual(mesh.NativeBasis))
+            return false;
+        enriched = mesh with
+        {
+            NativeNormals = normals ?? mesh.NativeNormals,
+            NativeColors = colors ?? mesh.NativeColors,
+            NativeBasis = basis ?? mesh.NativeBasis
+        };
+        return true;
+
+        static bool ReadVector(ReadOnlySpan<byte> bytes, out Vector3 result)
+        {
+            result = new Vector3(BinaryPrimitives.ReadSingleLittleEndian(bytes),
+                BinaryPrimitives.ReadSingleLittleEndian(bytes[4..]), BinaryPrimitives.ReadSingleLittleEndian(bytes[8..]));
+            return float.IsFinite(result.X) && float.IsFinite(result.Y) && float.IsFinite(result.Z);
+        }
     }
 
     internal static bool TryGetStreamLayout(uint flags, int skinningPrefixBytes, out VertexStreamLayout layout)

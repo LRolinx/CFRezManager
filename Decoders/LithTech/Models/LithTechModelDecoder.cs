@@ -24,6 +24,12 @@ public sealed record LithTechModelDocument(
     internal string? NativeMotionTransformKey { get; init; }
     public IReadOnlyList<LithTechAnimationBinding> NativeAnimationBindings { get; init; } = [];
     public string? NativeAnimationError { get; init; }
+    internal string NativeCommand { get; init; } = "";
+    internal float NativeRadius { get; init; }
+    internal byte[] NativeObbs { get; init; } = [];
+    internal IReadOnlyList<LtbSocket> NativeSockets { get; init; } = [];
+    internal IReadOnlyList<LtbWeightSet> NativeWeightSets { get; init; } = [];
+    internal IReadOnlyList<LtbLodGroup> NativeLodGroups { get; init; } = [];
 }
 
 internal sealed record LithTechShapeTextureBinding(
@@ -43,6 +49,10 @@ public sealed record LithTechMesh(
     bool HasAuthoritativeTextureBindings = false)
 {
     public LithTechSkinBinding? NativeSkinning { get; init; }
+    internal byte RenderPriority { get; init; }
+    internal IReadOnlyList<System.Numerics.Vector3>? NativeNormals { get; init; }
+    internal IReadOnlyList<uint>? NativeColors { get; init; }
+    internal IReadOnlyList<LtbBasis>? NativeBasis { get; init; }
 
     /// <summary>
     /// Model-data UV sets in engine order; absent or conflicting channels are null. TextureCoordinates remains UV set 1 for existing callers.

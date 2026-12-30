@@ -1,6 +1,6 @@
 # Texture copy checks
 
-To save a decoded image separately, use [file conversion](../../README.en.md#file-conversion). The PNG path decodes pixels and does not perform a byte-for-byte texture copy.
+Use [file conversion](../../README.en.md#file-conversion) to save decoded PNG pixels. LTA → LTB writes slot numbers and render style indices. Keep the external texture files for pixel comparisons.
 
 [CF Rez Manager](../../README.en.md) · [Archive and search checks](../ArchiveCheck/README.md)
 

@@ -6,7 +6,13 @@ using System.Text;
 namespace CFRezManager;
 
 // Child index zero denotes this file. External paths begin at child index one.
-public sealed record LithTechAnimationBinding(int ChildIndex, int Index, string Name, Vector3 Translation);
+public sealed record LithTechAnimationBinding(int ChildIndex, int Index, string Name, Vector3 Translation)
+{
+    internal Vector3 Dimensions { get; init; }
+}
+
+internal sealed record LtbSocket(int Parent, string Name, Quaternion Rotation, Vector3 Position, Vector3 Scale);
+internal sealed record LtbWeightSet(string Name, float[] Weights);
 
 public sealed partial class LithTechAnimation
 {
@@ -49,6 +55,7 @@ public sealed partial class LithTechAnimation
     public string[] Events { get; }
     public uint InterpolationMilliseconds { get; }
     public Vector3 Translation { get; internal set; }
+    internal Vector3 Dimensions { get; init; }
 
     internal LithTechAnimation(string name, uint[] times, string[] events, uint interpolation, Track[] tracks)
     {
@@ -101,11 +108,14 @@ internal ref struct LithTechAnimationReader
         IReadOnlyList<LithTechSkeletonNode> hierarchy)
     {
         int masks = Count(65536, allocations[10]);
+        var weightSets = new LtbWeightSet[masks];
         for (int i = 0; i < masks; i++)
         {
-            Text();
+            string name = Text();
             int weights = Count(hierarchy.Count, (uint)hierarchy.Count);
-            for (int j = 0; j < weights; j++) Float();
+            var values = new float[weights];
+            for (int j = 0; j < weights; j++) values[j] = Float();
+            weightSets[i] = new(name, values);
         }
         int children = Count(4096, allocations[4]);
         if (children == 0) throw new InvalidDataException("Missing LTB self model.");
@@ -119,11 +129,13 @@ internal ref struct LithTechAnimationReader
         for (int i = 0; i < total; i++) clips[i] = ReadClip(hierarchy);
 
         int sockets = Count(65536, allocations[9]);
+        var attachments = new LtbSocket[sockets];
         for (int i = 0; i < sockets; i++)
         {
-            Count(hierarchy.Count - 1);
-            Text();
-            for (int j = 0; j < 10; j++) Float();
+            int parent = Count(hierarchy.Count - 1);
+            string name = Text();
+            var rotation = new Quaternion(Float(), Float(), Float(), Float());
+            attachments[i] = new(parent, name, rotation, Vector(), Vector());
         }
         var bindings = new List<LithTechAnimationBinding>();
         for (int child = 0; child < children; child++)
@@ -132,7 +144,7 @@ internal ref struct LithTechAnimationReader
             for (int i = 0; i < count; i++)
             {
                 string name = Text();
-                Vector(); // Dimensions
+                Vector3 dimensions = Vector();
                 Vector3 translation = Vector();
                 if (child == 0)
                 {
@@ -140,17 +152,21 @@ internal ref struct LithTechAnimationReader
                         throw new InvalidDataException($"Self binding {i} does not match clip {clips[i].Name}.");
                     clips[i].Translation = translation;
                 }
-                bindings.Add(new(child, i, name, translation));
+                bindings.Add(new(child, i, name, translation) { Dimensions = dimensions });
             }
         }
         if (remaining.Length > 3 || remaining.IndexOfAnyExcept((byte)0) >= 0)
             throw new InvalidDataException("Unexpected bytes after LTB animation bindings.");
-        return model with { NativeChildModels = paths, NativeAnimations = clips, NativeAnimationBindings = bindings };
+        return model with
+        {
+            NativeChildModels = paths, NativeAnimations = clips, NativeAnimationBindings = bindings,
+            NativeWeightSets = weightSets, NativeSockets = attachments
+        };
     }
 
     private LithTechAnimation ReadClip(IReadOnlyList<LithTechSkeletonNode> hierarchy)
     {
-        Vector(); // Dimensions
+        Vector3 dimensions = Vector();
         string name = Text();
         int compression = Count(3);
         uint interpolation = UInt();
@@ -191,7 +207,7 @@ internal ref struct LithTechAnimationReader
             }
             tracks[node.Index] = new(p, q);
         }
-        return new(name, times, events, interpolation, tracks);
+        return new(name, times, events, interpolation, tracks) { Dimensions = dimensions };
     }
 
     private int ChannelCount(int compression, int frames, int stride)

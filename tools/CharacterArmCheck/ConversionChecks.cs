@@ -39,6 +39,10 @@ static partial class Program
             .Single(m => m.Name == "TryDecode" && m.GetParameters().Length == 5).Invoke(null, args)!;
         Check("LTB to LTA preserves triangles and UVs", read && args[3] is LithTechModelDocument model &&
             model.Meshes.Count == 2 && model.TriangleCount == 2 && model.Meshes.All(m => m.HasTextureCoordinates));
+        Check("LTA model bytes survive both LTC modes",
+            Decode(Encode(lta, false, "Standard"), false).SequenceEqual(lta) &&
+            Decode(Encode(lta, false, "CrossFire"), false).SequenceEqual(lta));
+        RunModelConversionChecks(lta);
 
         string folder = Path.Combine(run, "convert");
         string archive = Path.Combine(run, "convert.rez");
@@ -55,5 +59,91 @@ static partial class Program
         Check("nested REZ conversion reads the same bytes as the loose file",
             sources.Length == 1 && readBytes().SequenceEqual(packed) &&
             (string)source.GetType().GetProperty("Extension")!.GetValue(source)! == "ltc");
+    }
+
+    static void RunModelConversionChecks(byte[] exported)
+    {
+        static byte[] Compile(byte[] text) => (byte[])Call("LithTechLtbWriter", "Convert", text, "test.lta")!;
+        static byte[] Export(byte[] binary) => (byte[])Call("LithTechLtaWriter", "Convert", binary, "test.ltb")!;
+        static LithTechModelDocument Load(byte[] binary)
+        {
+            object?[] args = [binary, "test.ltb", null, null];
+            if (!(bool)Call("LithTechNativeLtbDecoder", "TryDecodeForConversion", args)!)
+                throw new InvalidDataException(args[3]?.ToString());
+            return (LithTechModelDocument)args[2]!;
+        }
+        Check("generated model survives LTA to LTB to LTA", Export(Compile(exported)).SequenceEqual(exported));
+        const string text = """
+            (lt-model-0
+              (on-load-cmds (
+                (set-command-string "custom_shader")
+                (set-global-radius 85)
+                (set-node-flags (("Root" 1) ("Arm" 2) ("Tip" 0)))
+                (add-node-obb-list ((add-node-obb "Arm" (position (1 2 3)) (orientation (0 0 0 1)) (dimensions (4 5 6)))))
+                (add-sockets ((socket "weapon" (parent "Tip") (pos (1 2 3)) (quat (0 0 0 1)) (scale (1 1 2)))))
+                (anim-weightsets ((anim-weightset (name "upper") (weights (0 0.5 1)))))
+                (add-childmodels ((child-model (filename "Models\external.ltb"))))
+                (anim-bindings (
+                  (anim-binding (name "Walk") (dims (12 24 36)) (translation (1 2 3)) (interp-time 95))
+                  (anim-binding (name "Run") (dims (8 9 10)) (translation (4 5 6)) (child-index 1))))
+                (lod-groups ((create-lod-group "piece" (lod-dists (0 64)) (shapes ("body" "NULL")))))
+                (add-deformer (skel-deformer (target "body") (influences ("Root" "Arm" "Tip"))
+                  (weightsets ((0 0.32 1 0.2 2 0.48) (0 0.25 1 0.75) (2 1)))))))
+              (hierarchy (children ((transform "Root" (children ((transform "Arm"
+                (matrix ((1 0 0 5) (0 1 0 0) (0 0 1 0) (0 0 0 1))) (children ((transform "Tip"))))))))))
+              (shape "body" (geometry (mesh "body"
+                (vertex ((0 0 0) (1 0 0) (0 1 0))) (tri-fs (0 1 2 2 1 0))
+                (normals ((0 0 1) (0 0 1) (0 0 1)))
+                (uvs ((0 0) (1 0) (0 1) (0.5 0.5))) (tex-fs (0 1 2 2 1 3))
+                (uvs2 ((0 0) (1 0) (0 1))) (tex-fs2 (0 1 2 2 1 0))
+                (colors (255 128 64))))
+                (texture-indices (7 12)) (renderstyle-index 4) (render-priority 8))
+              (animset "Walk" (dims (7 8 9)) (keyframe (keyframe (times (0 100)) (values ("" "step"))))
+                (anims ((anim (parent "Root") (frames (posquat (
+                  ((0 0 0) (0 0 0 1)) ((1 0 0) (0 0 1 0))))))))))
+            """;
+        byte[] binary = Compile(Encoding.UTF8.GetBytes(text));
+        var doc = Load(binary);
+        var mesh = doc.Meshes.Single();
+        Check("v25 bone hierarchy, flags and global bind matrix", doc.NativeSkeleton is { Count: 3 } nodes &&
+            nodes[2].ParentIndex == 1 && nodes[1].Flags == 2 && nodes[1].GlobalBindMatrix[3] == 5);
+        Check("split UV seam retains all three exact weight values", mesh.Vertices.Count == 4 &&
+            mesh.NativeSkinning is { IsDecoded: true } skin && skin.Vertices[0] == skin.Vertices[3] &&
+            skin.Vertices[0].Weight2 == 0.48f && skin.Vertices[0].Node2 == 2);
+        Check("material slots, style and independent UV sets", mesh.TextureSlotIndices!.SequenceEqual(new[] { 7, 12 }) &&
+            mesh.RenderStyleIndex == 4 && mesh.TextureCoordinateSetCount == 2 &&
+            mesh.GetTextureCoordinateSet(0)![3].X == 0.5 && mesh.GetTextureCoordinateSet(1)![3].X == 0);
+        var clip = doc.NativeAnimations.Single();
+        Check("animation timing, events, tracks and missing-track bind fallback",
+            clip.InterpolationMilliseconds == 95 && clip.Times[1] == 100 && clip.Events[1] == "step" &&
+            clip.Sample(1)[0].Position.X == 1 && clip.Sample(1)[1].Position.X == 5);
+        Check("external child binding survives with a literal slash", doc.NativeChildModels.Single() == @"Models\external.ltb" &&
+            doc.NativeAnimationBindings[1].ChildIndex == 1 && doc.NativeAnimationBindings[1].Translation.Z == 6);
+        var rendered = Export(binary);
+        string saved = Encoding.UTF8.GetString(rendered);
+        Check("sockets, masks, OBBs, LODs, colors, dimensions and render priority survive",
+            new[] { "(socket \"weapon\"", "(weights (0 0.5 1))", "(add-node-obb \"Arm\"", "(lod-dists (0 64))",
+                "(colors (", "(dims (7 8 9))", "(dims (12 24 36))", "(render-priority 8)" }.All(saved.Contains));
+        var edited = saved.Replace("(7 12)", "(7 14)").Replace("\"step\"", "\"jump\"");
+        var changed = Load(Compile(Encoding.UTF8.GetBytes(edited)));
+        Check("edited LTA material and animation are compiled",
+            changed.Meshes[0].TextureSlotIndices![1] == 14 && changed.NativeAnimations[0].Events[1] == "jump");
+        Check("rich model export is stable", Export(Compile(rendered)).SequenceEqual(rendered));
+        const string legacy = """
+            (shape "part" (parent "Tip") (geometry (mesh "part"
+              (vertex ((0 0 0) (1 0 0) (0 1 0))) (tri-fs (0 1 2))
+              (normals ((0, 0, 1) (0, 0, 1) (0, 0, 1))))))
+            (hierarchy (children ((transform "Root" (children ((transform "Tip")))))))
+            """;
+        var rigid = Load(Compile(Encoding.UTF8.GetBytes(legacy)));
+        Check("legacy unwrapped shape uses its declared rigid parent", rigid.Meshes.Single().NativeSkinning!.Vertices.All(v => v.Node0 == 1));
+        foreach (string invalid in new[] { "(Config (id 1))", text[..^1], text.Replace("(0 1 2 2 1 0)", "(0 1 9 2 1 0)"),
+            text.Replace("(parent \"Tip\")", "(parent \"Missing\")") })
+        {
+            bool rejected = false;
+            try { Compile(Encoding.UTF8.GetBytes(invalid)); }
+            catch (TargetInvocationException ex) when (ex.InnerException is InvalidDataException) { rejected = true; }
+            Check("invalid model input fails before output", rejected);
+        }
     }
 }

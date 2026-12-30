@@ -1,6 +1,6 @@
 # Archive and search checks
 
-To verify [file conversion](../../README.en.md#file-conversion) on an archive, select a supported entry in the browser, choose **Convert** and compare its output with the same loose file.
+To verify [file conversion](../../README.en.md#file-conversion) on an archive, select a model LTA and choose **Convert**. Compare both LTA → LTB and LTA → LTC with the same loose input. Reopen the LTB and decompress the LTC before comparing.
 
 [CF Rez Manager](../../README.en.md) · [搜索与解包](../../README.md#搜索与解包)
 

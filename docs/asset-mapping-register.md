@@ -4,7 +4,7 @@
 
 ## Preview coverage
 
-The standalone LTB to LTA converter writes the model's texture slot numbers. It does not apply preview variants or embed mapped textures.
+The standalone LTB ↔ LTA converter preserves per-LOD texture slot numbers, render style indices and priority. Preview variants and external texture files stay separate from the model.
 
 The viewer keeps the original mesh slots and UVs when displaying large models. Additional candidates include matching hand and forearm pairs, single-slot weapon variants, numbered secondary textures and dedicated scope meshes. Magazine variants can inherit a texture when all base copies agree on mesh names, render styles and UV triangles. Manual texture assignments stay in the preview window.
 

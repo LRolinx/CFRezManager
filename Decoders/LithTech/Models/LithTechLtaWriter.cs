@@ -9,20 +9,28 @@ internal static class LithTechLtaWriter
 {
     public static byte[] Convert(byte[] data, string fileName)
     {
-        if (!LithTechModelDecoder.TryDecodeWithSkinning(data, fileName, out var model, out var error) || model is null)
+        if (!LithTechNativeLtbDecoder.TryDecodeForConversion(data, fileName, out var model, out var error) || model is null)
             throw new InvalidDataException(error ?? "Unsupported LTB model.");
-        if (model.Meshes.Count == 0 && model.NativeAnimationError is not null)
+        if (model.NativeAnimationError is not null)
             throw new InvalidDataException(model.NativeAnimationError);
+
+        foreach (var mesh in model.Meshes)
+            if (mesh.NativeSkinning is { IsDecoded: false } skin)
+                throw new InvalidDataException($"{mesh.Name}: {skin.Error}");
 
         var nodes = model.NativeSkeleton!;
         var bones = UniqueNames(nodes.Select(node => node.Name), "Node");
-        var meshes = model.Meshes.Select(SplitWeightSeams).ToArray();
+        var meshes = model.Meshes.Select(LithTechLtaMeshWriter.SplitWeightSeams).ToArray();
         var names = UniqueNames(meshes.Select(mesh => mesh.Name), "Mesh");
         using var bytes = new LtaStream();
         using (var output = new StreamWriter(bytes, new UTF8Encoding(false), 16384, leaveOpen: true))
         {
             output.WriteLine("(lt-model-0");
             output.WriteLine(" (on-load-cmds (");
+            output.WriteLine($"  (set-command-string {Quote(model.NativeCommand)})");
+            output.WriteLine(FormattableString.Invariant($"  (set-global-radius {model.NativeRadius:R})"));
+            LithTechLtaMeshWriter.WriteLodGroups(output, model, names);
+            WriteAttachments(output, model, bones);
             output.WriteLine("  (set-node-flags (");
             foreach (var node in nodes)
                 output.WriteLine($"   ({bones[node.Index]} {node.Flags})");
@@ -31,14 +39,19 @@ internal static class LithTechLtaWriter
             {
                 output.WriteLine("  (add-childmodels (");
                 foreach (string path in model.NativeChildModels)
-                    output.WriteLine($"   (child-model (filename {Quote(path.Replace('\\', '/'))}))");
+                    output.WriteLine($"   (child-model (filename {Quote(path)}))");
                 output.WriteLine("  ))");
             }
-            if (model.NativeAnimations.Count > 0)
+            if (model.NativeAnimationBindings.Count > 0)
             {
                 output.WriteLine("  (anim-bindings (");
-                foreach (var clip in model.NativeAnimations)
-                    output.WriteLine($"   (anim-binding (name {Quote(clip.Name)}) (translation {Vector(clip.Translation)}) (interp-time {clip.InterpolationMilliseconds}))");
+                foreach (var binding in model.NativeAnimationBindings)
+                {
+                    string source = binding.ChildIndex == 0
+                        ? $"(interp-time {model.NativeAnimations[binding.Index].InterpolationMilliseconds})"
+                        : $"(child-index {binding.ChildIndex})";
+                    output.WriteLine($"   (anim-binding (name {Quote(binding.Name)}) (dims {Vector(binding.Dimensions)}) (translation {Vector(binding.Translation)}) {source})");
+                }
                 output.WriteLine("  ))");
             }
             for (int i = 0; i < meshes.Length; i++)
@@ -52,7 +65,7 @@ internal static class LithTechLtaWriter
                 WriteTransform(output, root, children, bones, 0);
             output.WriteLine(" )))");
             for (int i = 0; i < meshes.Length; i++)
-                WriteShape(output, names[i], meshes[i]);
+                LithTechLtaMeshWriter.WriteShape(output, names[i], meshes[i]);
             foreach (var clip in model.NativeAnimations)
                 WriteAnimation(output, clip, bones);
             output.WriteLine(")");
@@ -60,36 +73,57 @@ internal static class LithTechLtaWriter
         return bytes.ToArray();
     }
 
-    // LTA deformers address vertices, while two LTB draws can assign different
-    // bones to the same vertex. Split those corners before writing either list.
-    private static LithTechMesh SplitWeightSeams(LithTechMesh mesh)
+    private static void WriteAttachments(TextWriter output, LithTechModelDocument model, string[] bones)
     {
-        if (mesh.NativeSkinning is not { IsDecoded: true, RequiresVertexSplit: true } skin)
-            return mesh;
-        var positions = mesh.Vertices.ToList();
-        var uvs = mesh.TextureCoordinates?.ToList();
-        var weights = skin.Vertices.ToList();
-        var indices = mesh.TriangleIndices.ToArray();
-        var splits = new Dictionary<(int, LithTechVertexSkin), int>();
-        foreach (var (corner, binding) in skin.CornerOverrides)
+        if (model.NativeWeightSets.Count != 0)
         {
-            int vertex = indices[corner];
-            if (!splits.TryGetValue((vertex, binding), out int target))
+            // LTA masks follow traversal order. The source can use a different node index order.
+            var children = model.NativeSkeleton!.ToLookup(n => n.ParentIndex);
+            IEnumerable<int> Traverse(int parent)
             {
-                target = positions.Count;
-                splits.Add((vertex, binding), target);
-                positions.Add(positions[vertex]);
-                uvs?.Add(uvs[vertex]);
-                weights.Add(binding);
+                foreach (var node in children[parent])
+                {
+                    yield return node.Index;
+                    foreach (var index in Traverse(node.Index)) yield return index;
+                }
             }
-            indices[corner] = target;
+            var order = Traverse(-1).ToArray();
+            output.WriteLine("  (anim-weightsets (");
+            foreach (var mask in model.NativeWeightSets)
+            {
+                string weights = string.Join(' ', order.Select(i => mask.Weights[i].ToString("R", CultureInfo.InvariantCulture)));
+                output.WriteLine($"   (anim-weightset (name {Quote(mask.Name)}) (weights ({weights})))");
+            }
+            output.WriteLine("  ))");
         }
-        return mesh with
+        if (model.NativeSockets.Count != 0)
         {
-            Vertices = positions, TextureCoordinates = uvs, TriangleIndices = indices,
-            NativeSkinning = new LithTechSkinBinding(skin.Method, weights)
-        };
+            output.WriteLine("  (add-sockets (");
+            foreach (var socket in model.NativeSockets)
+                output.WriteLine($"   (socket {Quote(socket.Name)} (parent {bones[socket.Parent]}) (pos {Vector(socket.Position)}) (quat {Rotation(socket.Rotation)}) (scale {Vector(socket.Scale)}))");
+            output.WriteLine("  ))");
+        }
+        if (model.NativeObbs.Length == 0) return;
+        using var reader = new BinaryReader(new MemoryStream(model.NativeObbs));
+        Vector3 ReadVector() => new(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+        output.WriteLine("  (add-node-obb-list (");
+        while (reader.BaseStream.Position < reader.BaseStream.Length)
+        {
+            var pos = ReadVector();
+            var size = ReadVector();
+            var basis = new Matrix4x4(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), 0,
+                reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), 0,
+                reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle(), 0, 0, 0, 0, 1);
+            var rotation = Quaternion.CreateFromRotationMatrix(basis);
+            int parent = reader.ReadInt32();
+            reader.ReadSingle(); // Derived sphere radius
+            if ((uint)parent >= bones.Length) throw new InvalidDataException("Invalid OBB parent.");
+            output.WriteLine($"   (add-node-obb {bones[parent]} (position {Vector(pos)}) (dimensions {Vector(size)}) (orientation {Rotation(rotation)}))");
+        }
+        output.WriteLine("  ))");
     }
+
+    private static string Rotation(Quaternion q) => FormattableString.Invariant($"({q.X:R} {q.Y:R} {q.Z:R} {q.W:R})");
 
     private static void WriteSkin(TextWriter output, string name, LithTechSkinBinding skin, string[] bones)
     {
@@ -127,41 +161,10 @@ internal static class LithTechLtaWriter
         output.WriteLine("  )");
     }
 
-    private static void WriteShape(TextWriter output, string name, LithTechMesh mesh)
-    {
-        output.WriteLine($" (shape {name} (geometry (mesh {name}");
-        output.WriteLine("  (vertex (");
-        foreach (var v in mesh.Vertices)
-            output.WriteLine(FormattableString.Invariant($"   ({v.X:R} {v.Y:R} {v.Z:R})"));
-        output.WriteLine("  ))");
-        if (mesh.TextureCoordinates is { } uvs)
-        {
-            output.WriteLine("  (uvs (");
-            foreach (var uv in uvs)
-                output.WriteLine(FormattableString.Invariant($"   ({uv.X:R} {uv.Y:R})"));
-            output.WriteLine("  ))");
-            WriteFaces(output, "tex-fs", mesh.TriangleIndices);
-        }
-        WriteFaces(output, "tri-fs", mesh.TriangleIndices);
-        output.WriteLine(" ))");
-        if (mesh.TextureSlotIndices is { } slots)
-            output.WriteLine($"  (texture-indices ({string.Join(' ', slots)}))");
-        if (mesh.RenderStyleIndex is int style)
-            output.WriteLine($"  (renderstyle-index {style.ToString(CultureInfo.InvariantCulture)})");
-        output.WriteLine(" )");
-    }
-
-    private static void WriteFaces(TextWriter output, string field, IReadOnlyList<int> indices)
-    {
-        output.WriteLine($"  ({field} (");
-        for (int i = 0; i < indices.Count; i += 3)
-            output.WriteLine($"   {indices[i]} {indices[i + 1]} {indices[i + 2]}");
-        output.WriteLine("  ))");
-    }
-
     private static void WriteAnimation(TextWriter output, LithTechAnimation clip, string[] bones)
     {
         output.WriteLine($" (animset {Quote(clip.Name)}");
+        output.WriteLine($"  (dims {Vector(clip.Dimensions)})");
         output.WriteLine("  (keyframe (keyframe");
         output.WriteLine($"   (times ({string.Join(' ', clip.Times)}))");
         output.WriteLine($"   (values ({string.Join(' ', clip.Events.Select(Quote))}))");
@@ -184,7 +187,7 @@ internal static class LithTechLtaWriter
 
     private static string Vector(Vector3 v) => FormattableString.Invariant($"({v.X:R} {v.Y:R} {v.Z:R})");
 
-    private static string Quote(string text) => "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    internal static string Quote(string text) => "\"" + text.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 
     private static string[] UniqueNames(IEnumerable<string> names, string fallback)
     {

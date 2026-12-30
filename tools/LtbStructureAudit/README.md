@@ -1,6 +1,6 @@
 # LTB structure audit
 
-For a readable model export, use [LTB to LTA](../../README.en.md#file-conversion). Run the structure audit against the original LTB to include additional LOD and stream data.
+For [LTB ↔ LTA](../../README.en.md#file-conversion) round trips, audit the original and rebuilt folders separately with `--channels`. Compare node matrices, sockets, blend masks, keyframes and bindings. Channel offsets, compression and payload hashes may change. Compare decoded samples after expanding constant tracks.
 
 [CF Rez Manager](../../README.en.md) · [Archive and search checks](../ArchiveCheck/README.md)
 

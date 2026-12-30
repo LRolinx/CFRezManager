@@ -1,6 +1,6 @@
 # Native LTB skin checks
 
-[LTB to LTA conversion](../../README.en.md#file-conversion) uses the v25 skin reader. Split weights at shared corners can increase the exported vertex count while preserving the triangles.
+[LTB ↔ LTA conversion](../../README.en.md#file-conversion) uses the v25 skin reader. Compare weights per triangle corner because UV and weight seams can increase the rebuilt vertex count. Matrix palettes can replace direct draws.
 
 [CF Rez Manager](../../README.en.md) · [Archive and search checks](../ArchiveCheck/README.md)
 
@@ -86,7 +86,7 @@ The [independent pose check](../../docs/evidence/native-pose-20261105-validation
 
 The separate [947-file body structure inventory](../../docs/evidence/character-bodies-20261105-structure-models.tsv) records skeletons, sockets and external motion declarations. It has no embedded animations and has not undergone this tool's vertex-skin/pose comparison. The [character context checks](../CharacterArmCheck/README.md) validate body texture selection and static OBJ/PNG output separately.
 
-The [2,666-file CharacterItem inventory](../../docs/evidence/characteritem-all-20261105-structure-models.tsv) records embedded animation metadata and indexed bones, without applying this tool's pose/skin validation. The context suite now has 821 checks, including CFT floats, deferred variant validation, unnumbered scalar fields, set hand/arm roles, Chaser base skins and UGC/LTA geometry. Successful texture exports and recorded animation names do not establish attachment transforms or playback compatibility.
+The [2,666-file CharacterItem inventory](../../docs/evidence/characteritem-all-20261105-structure-models.tsv) records embedded animation metadata and indexed bones, without applying this tool's pose/skin validation. The context suite includes CFT floats, deferred variant validation, unnumbered scalar fields, set hand/arm roles, Chaser base skins and UGC/LTA geometry. Successful texture exports and recorded animation names do not establish attachment transforms or playback compatibility.
 
 For `CharacterItem.CFT#160`, the two Clan Backpack models each retain three named nodes and one embedded animation with a self-name match. Both have zero sockets; vertex-skinning, attachment and animation playback were not verified in this focused texture export. See the [record](../../docs/evidence/characteritem-socket-export-20261114.tsv).
 

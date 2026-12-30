@@ -44,7 +44,7 @@ internal sealed record FormatConversion(string From, string To)
     public static readonly FormatConversion[] Formats =
     [
         new("ltc", "csv"), new("csv", "ltc"), new("ltb", "lta"),
-        new("ltc", "lta"), new("lta", "ltc"), new("cft", "xlsx"),
+        new("ltc", "lta"), new("lta", "ltc"), new("lta", "ltb"), new("cft", "xlsx"),
         new("dtx", "png"), new("dds", "png"), new("tga", "png"), new("bin", "png")
     ];
 
@@ -82,6 +82,7 @@ internal sealed record FormatConversion(string From, string To)
                 byte[] output = From switch
                 {
                     "ltc" => LtcTextConverter.Decode(data, To == "csv"),
+                    "lta" when To == "ltb" => LithTechLtbWriter.Convert(data, Path.GetFileName(source.RelativePath)),
                     "csv" or "lta" => LtcTextConverter.Encode(data, From == "csv", storage),
                     "ltb" => LithTechLtaWriter.Convert(data, Path.GetFileName(source.RelativePath)),
                     _ => DecodedImageExporter.TryEncodePng(data, From) ?? throw new InvalidDataException("Invalid image.")
