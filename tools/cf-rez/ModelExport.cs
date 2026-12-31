@@ -72,7 +72,8 @@ internal static class ModelExport
         return new(selected, images, bindings);
     }
 
-    internal static object Export(ResourceIndex index, ResourceEntry entry, byte[] data, string directory, bool textures)
+    internal static object Export(ResourceIndex index, ResourceEntry entry, byte[] data, string directory,
+        bool textures, bool externalMotions)
     {
         RezArchiveDirectoryCache.RejectLinks(directory);
         if (Directory.EnumerateFileSystemEntries(directory).Any())
@@ -87,19 +88,27 @@ internal static class ModelExport
         {
             PreviewTextures = selected
         };
-        var result = LithTechObjExporter.ExportForBlender(Path.Combine(directory, "model.obj"), [source]);
+        var (sources, motions) = MotionLibraries.Attach(index, entry, source, externalMotions);
+        var result = LithTechObjExporter.ExportForBlender(Path.Combine(directory, "model.obj"), sources);
         if (result.TriangleCount == 0)
             throw new InvalidDataException("No valid triangles could be exported.");
         string rigPath = Path.ChangeExtension(result.ObjPath, ".rig.jsonl");
         string bindingsPath = Path.Combine(directory, "bindings.json");
         using (var output = new FileStream(bindingsPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             JsonSerializer.Serialize(output, bindings, Json);
+        string motionsPath = Path.Combine(directory, "motions.json");
+        using (var output = new FileStream(motionsPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            JsonSerializer.Serialize(output, motions, Json);
+        int externalAnimationCount = motions.Sum(m => m.AnimationCount);
 
         return new
         {
             result.ObjPath, result.MtlPath, rigPath = File.Exists(rigPath) ? rigPath : null,
             result.MeshCount, result.VertexCount, result.TriangleCount, result.InvalidGeometryMeshCount,
-            boneCount = model.NativeSkeleton?.Count ?? 0, animationCount = model.NativeAnimations.Count,
+            boneCount = model.NativeSkeleton?.Count ?? 0, animationCount = model.NativeAnimations.Count + externalAnimationCount,
+            embeddedAnimationCount = model.NativeAnimations.Count, externalAnimationCount,
+            motionsPath, motionLibraries = motions.Take(20), motionLibraryCount = motions.Count,
+            linkedLibraryCount = motions.Count(m => m.Status == "linked"),
             textureDirectory = result.TextureCount > 0 ? result.TextureDirectoryPath : null,
             result.TextureCount, missingTextureCount = textures ? result.MissingTextureCount : 0,
             ambiguousCount = bindings.Count(b => b.Status == "ambiguous"),

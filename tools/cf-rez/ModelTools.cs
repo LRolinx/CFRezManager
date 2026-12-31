@@ -161,6 +161,9 @@ internal static class ModelTools
             {
                 foreach (var path in knownMesh(key, mesh.Name, primary)) Add(byPath[path], "previewRule");
                 if (family.TryGetValue(primary, out var numbered)) Add(byPath[numbered], "sceneFamily");
+                // PV-MI weapons use slot 2. Hand and forearm slots must not inherit the weapon texture.
+                if (found.Count == 0 && primary == 2 && MeleeSearch.PlayerViewBaseName(key) is { } weapon)
+                    Add(byPath[$"ModelTextures/PlayerView/{weapon}.dtx"], "miBaseTexture");
                 if (slots is [0])
                 {
                     if (LithTechModelTextureConfigIndex.SingleSlotCandidate(key, byPath.Contains) is { } single)

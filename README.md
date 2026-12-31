@@ -8,6 +8,8 @@ CF Rez Manager 用于浏览、搜索、解包和重新打包 LithTech / CrossFir
 
 开发者可单独安装 [cf-rez MCP 服务](tools/cf-rez/README.md)。12 个工具支持跨包搜索、预览、查表、依赖分析、版本对比、文件提取、模型导出和格式转换。另有[给 AI 的安装和使用说明](tools/cf-rez/AI.md)。
 
+服务 0.3.0 导出模型时会自动关联兼容的外部动作库。查找早期近战道具可搜 `MI 无皮肤 .ltb`，再按角色、阵营和贴图确认外观。
+
 ## v1.4.0 更新
 
 - 新增批量格式转换窗口，支持 LTC 与 CSV、LTA 互转，以及 LTA 与 LTB 双向转换。生成的 v25 LTB 会重新读入校验。

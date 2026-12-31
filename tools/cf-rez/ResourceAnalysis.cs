@@ -113,6 +113,9 @@ internal static class ResourceAnalysis
 
             IReadOnlyDictionary<int, string> matches;
             if (meshIndex is int mesh) matches = match!(mesh);
+            else if (kind == "childModel" && path.EndsWith(".ltb", StringComparison.OrdinalIgnoreCase))
+                matches = MotionLibraries.Candidates(index, entry, path).ToDictionary(e => e.Id,
+                    e => e.Path.Equals(path, StringComparison.OrdinalIgnoreCase) ? "reference" : "declaredSuffix");
             else
             {
                 var byPath = Paths.GetValue(index, static root => root.Entries.ToLookup(

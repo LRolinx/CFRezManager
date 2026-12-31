@@ -8,6 +8,8 @@ CF Rez Manager lets you browse, search, extract and repack LithTech and CrossFir
 
 The optional [cf-rez MCP server](tools/cf-rez/README.md) provides 12 tools for archive searches, previews, table queries, dependency checks, version comparisons, extraction, model export and format conversion. The [agent setup guide](tools/cf-rez/AI.md) includes installation, verification and example calls.
 
+Server 0.3.0 links compatible declared motion libraries during model export. Search `MI unskinned .ltb` for likely base variants of early melee items. Check the texture and model before relying on the filename.
+
 ```powershell
 .\tools\cf-rez\install.ps1 -ResourceRoot 'D:\Games\CF\rez'
 ```

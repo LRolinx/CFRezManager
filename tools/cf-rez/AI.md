@@ -31,7 +31,7 @@ python (Join-Path $dest 'smoke_test.py') --check-config
 
 确认目标客户端和用户授权的配置范围。只合并安装目录里 `mcp.json` 的 `mcpServers.cf-rez` 条目，或 `mcp.toml` 的 `[mcp_servers.cf-rez]` 及其环境变量表。保留其他服务和无关设置，已有同名条目时不要重复注册。没有客户端修改需求时交付配置片段即可。
 
-重新加载服务，检查客户端 `tools/list` 是否包含下述 12 个工具。如果仍然只有 6 个，检查启动路径，停止旧进程并重新加载。若当前会话无法热加载，说明服务独立验证和客户端接入各自的状态。
+重新加载服务，检查客户端 `tools/list` 中的 12 个工具。`0.3.0` 起 `model_export` 包含 `externalMotions` 参数，`rez_search` 包含 `literal`。如果参数缺失，检查启动路径并重启旧进程。若当前会话无法热加载，说明服务独立验证和客户端接入各自的状态。
 
 ## 3. 查找模型并核对贴图
 
@@ -55,6 +55,15 @@ python (Join-Path $dest 'smoke_test.py') --check-config
 
 模型预览的 `content[1]` 是 PNG 图片块。`textureBindings` 中的推定贴图仍需核对。需要看纯几何时传 `textures:false`。跟踪依赖时用 `snapshot` 和 `id` 记录已访问的条目，按需跟进候选，遇到重复条目停止。检查 `truncated` 和 `candidateCount`，避免将截断列表当作完整结果。
 
+### 用户找早期刀具、原皮或无皮肤的近战道具时
+
+先搜 `{"query":"MI 无皮肤 .ltb"}`。`MI` 常见于早期基础款近战道具，文件名里往往排在 `PV-` 或 `QV-` 后面。不要只搜 `Knife`。若没有结果，依次放宽为 `MI .ltb`、`近战 .ltb` 或具体名称。注意以下区别。
+
+- 找尼泊尔军刀可搜 `MI 尼泊尔`，同时匹配 `KUCRI` 和 `KUKRI`。武士刀搜 `MI 武士刀`。可加 `WOMAN`、`GR`、`BL` 限定角色或阵营。
+- 第一人称持刀模型优先选 `pvModel`。例如 `PV-MI_KATANA_WOMAN_BL.LTB` 是模型，`PV-MI_KATANA.LTB` 可能是共用动作库。用 `model_inspect` 核对网格和子模型，再用 `resource_dependencies` 查看库的来源。只需要道具外观时先看 `qvModel`。
+- `baseCandidate:true` 是命名线索，不保证没有皮肤。`QV-MI_Knife-wcg2011` 等有活动标识的名称需单独判断。`无皮肤` 指默认外观，导出时仍保留贴图。`miBaseTexture` 只表示推定的武器贴图。
+- 需要查找 `MissileBox` 等碰巧含 `mi` 的名称时用 `{"query":"mi","literal":true}`。
+
 ## 4. 查表和版本对比
 
 - 先搜索 `.cft`，用 `table_query` 传 `{"snapshot":"S","id":8,"limit":1}` 查看列名，再按实际字段筛选，例如 `{"snapshot":"S","id":8,"column":"RecordId","query":"42"}`。查询为子串匹配，要按记录号精确定位时再核对返回的 `recordId`。文本截断时查看 `clipped`。
@@ -68,8 +77,10 @@ python (Join-Path $dest 'smoke_test.py') --check-config
 | 目的 | 工具和参数 | 检查结果 |
 | --- | --- | --- |
 | 原始文件 | `rez_extract` · `{"snapshot":"S","id":7,"confirm":true}` | 核对 `output` 和 `size` |
-| 模型与材质 | `model_export` · `{"snapshot":"S","id":7,"textures":true,"confirm":true}` | 检查 `objPath`、`mtlPath`、`rigPath` 和 `bindingsPath`，说明缺失和推定的贴图。仅包含可用内嵌动作 |
+| 模型与材质 | `model_export` · `{"snapshot":"S","id":7,"textures":true,"externalMotions":true,"confirm":true}` | 检查 `objPath`、`mtlPath`、`rigPath`、`bindingsPath` 和 `motionsPath` |
 | 格式转换 | `format_convert` · `{"snapshot":"S","id":8,"target":"xlsx","confirm":true}` | 例子要求输入 CFT。其他格式按 [转换清单](README.md#格式转换) 选择，核对 `output` 和 `size` |
+
+默认自动关联模型声明的兼容动作库。即使 `model_inspect` 显示 0 个内嵌动作，也要检查子模型。导出后报告 `embeddedAnimationCount`、`externalAnimationCount` 和 `motionLibraries` 中的来源包。`numberedArm` 表示按编号兼容规则关联，需复核播放。遇到 `ambiguous`、`missing` 或 `incompatible` 时保留原始结果，不强绑同名库。只有明确需要内嵌动作时才设 `externalMotions:false`。
 
 ## 6. 遇到错误
 

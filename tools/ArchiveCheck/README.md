@@ -7,6 +7,7 @@ To verify [file conversion](../../README.en.md#file-conversion) on an archive, s
 Run from the repository root on Windows with the .NET 8 SDK.
 
 The [cf-rez smoke test](../cf-rez/README.md) also checks duplicate paths across archives, cache reuse, expired resource IDs, output permissions and comparisons against a second directory through stdio.
+It tests MI prefix boundaries and distinguishes identical motion library copies from conflicting ones.
 
 ```powershell
 dotnet run --project .\tools\ArchiveCheck -c Release

@@ -2,7 +2,7 @@
 
 准备任务清单时，可用 [cf-rez](../tools/cf-rez/README.md) 的 `rez_search` 和 `rez_info` 核对逻辑路径和来源包。批量任务的 `physical` 仍取自下方导出的清单，服务中的临时编号只在当前索引内有效。
 
-只需检查单个模型时，可用 `resource_preview` 查看贴图，再用 `model_export` 导出 OBJ 和内嵌骨架数据。需要外部动作库或皮肤变体时使用下方批量流程。
+只需检查单个模型时，可用 `resource_preview` 查看贴图，再用 `model_export` 导出 OBJ 和骨架数据。服务自动关联声明的兼容动作库，来源见 `motions.json`。需要指定跨版本绑定或批量导出皮肤变体时使用下方流程。
 
 批量编辑模型时，在[格式转换](../README.md#格式转换)中先选 **LTB → LTA**，修改后选 **LTA → LTB**。需要压缩文本时选 **LTA → LTC**。下列命令用于带贴图和动作关联的 Unity 导出。
 

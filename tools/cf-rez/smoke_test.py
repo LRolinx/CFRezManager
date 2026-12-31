@@ -186,6 +186,110 @@ def check(executable, work):
     assert not (root / "unsafe").exists()
 
 
+def check_motions(executable, work):
+    # Use the server's own converter to produce v25 files, including a basename-only child reference.
+    root = work / "motions"
+    root.mkdir()
+    env = dict(os.environ, CFREZ_ROOT=str(root), CFREZ_EXPORT=str(work / "motion-output"),
+               CFREZ_CACHE=str(work / "motion-cache"), CFREZ_BASELINE="")
+    hierarchy = '(hierarchy (children ((transform "Root" (children ((transform "Tip")))))))'
+    shape = '''(shape "body" (parent "Tip") (geometry (mesh "body"
+        (vertex ((0 0 0) (1 0 0) (0 1 0))) (tri-fs (0 1 2))
+        (normals ((0 0 1) (0 0 1) (0 0 1))))))'''
+    clip = '''(animset "Walk" (keyframe (keyframe (times (0 100)) (values ("" "step"))))
+        (anims ((anim (parent "Root") (frames (posquat (
+        ((0 0 0) (0 0 0 1)) ((1 0 0) (0 0 1 0)))))))))'''
+    declarations = '''(on-load-cmds (
+        (add-childmodels ((child-model (filename "Motion.ltb"))))
+        (anim-bindings ((anim-binding (name "Walk"))
+          (anim-binding (name "Run") (translation (4 5 6)) (child-index 1))))))'''
+    parent = f"(lt-model-0 {declarations} {hierarchy} {shape} {clip})"
+    library = f"(lt-model-0 {hierarchy} {clip.replace('Walk', 'Run')})"
+    with Client(executable, env) as c:
+        c.initialize()
+
+        def lookup(name):
+            page = c.call("rez_search", query=name, refresh=True)
+            assert page["total"] == 1, page
+            return dict(snapshot=page["snapshot"], id=page["items"][0]["id"])
+
+        def compile_ltb(text):
+            (root / "source.lta").write_text(text, encoding="ascii")
+            result = c.call("format_convert", **lookup("source.lta"), target="ltb", confirm=True)
+            return Path(result["output"]).read_bytes()
+
+        def export(status, match="named"):
+            key = lookup("parent.ltb")
+            options = {"externalMotions": False} if status == "disabled" else {}
+            result = c.call("model_export", **key, textures=False, confirm=True, **options)
+            assert result["motionLibraries"][0]["status"] == status, result
+            linked = status == "linked"
+            assert result["embeddedAnimationCount"] == 1 and result["externalAnimationCount"] == int(linked)
+            assert result["animationCount"] == 1 + int(linked) and result["triangleCount"] == 1
+            records = [json.loads(line) for line in Path(result["rigPath"]).read_text("utf-8").splitlines()]
+            clips = [r for r in records if r.get("type") == "clip"]
+            assert [r["name"] for r in clips] == (["Walk", "Run"] if linked else ["Walk"])
+            assert json.loads(Path(result["motionsPath"]).read_text("utf-8")) == result["motionLibraries"]
+            if linked:
+                assert result["motionLibraries"][0]["match"] == match
+                assert clips[1]["frames"][0][0][:3] == [4, 5, 6]  # parent binding translation
+                children = c.call("resource_dependencies", **key)["items"]
+                child = next(item for item in children if item["kind"] == "childModel")
+                assert child["candidates"][0]["path"] == "A/MOTION.LTB", child
+
+        (root / "parent.ltb").write_bytes(compile_ltb(parent))
+        export("missing")
+        (root / "A").mkdir()
+        motion = root / "A/MOTION.LTB"
+        motion.write_bytes(b"invalid")
+        export("unreadable")
+        motion.write_bytes(compile_ltb(library.replace("Tip", "Other")))
+        export("incompatible")
+        motion.write_bytes(compile_ltb(library.replace("Run", "Jump")))
+        export("incompatible")
+        motion.write_bytes(compile_ltb(library))
+        export("linked")
+        export("disabled")
+        (root / "B").mkdir()
+        (root / "B/motion.ltb").write_bytes(motion.read_bytes())
+        export("linked")
+        (root / "B/motion.ltb").write_bytes(compile_ltb(library.replace("step", "jump")))
+        export("ambiguous")
+        (root / "B/motion.ltb").unlink()
+        (root / "parent.ltb").write_bytes(compile_ltb(parent.replace("Tip", "FvARM-bone01")))
+        motion.write_bytes(compile_ltb(library.replace("Tip", "FvARM-bone")))
+        export("linked", "numberedArm")
+        motion.write_bytes(compile_ltb(library.replace("Tip", "Other01")))
+        export("incompatible")
+
+        for file in ("PV-MI_KUCRI_WOMAN_GR.LTB", "QV_MI_KUCRI.LTB", "pv-mi_kucri.ltb",
+                     "PV-Kukri_Gold.ltb", "MI_Hammer.ltb", "QV-MI_Knife-wcg2011.LTB",
+                     "PV_MI_Axe_E_Valentine10.DTX", "MissileBox.ltb", "MIN_BODY_BL.ltb", "MINE_BELL.DTX"):
+            (root / file).touch()
+        mi = c.call("rez_search", query="mi", refresh=True)
+        assert mi["total"] == 6 and mi["items"][0]["nameHint"]["baseCandidate"], mi
+        assert c.call("rez_search", query="MI 无皮肤 .LTB")["total"] == 4
+        assert c.call("rez_search", query="早期的无皮肤的刀道具")["total"] == 4
+        assert c.call("rez_search", query="尼泊尔")["total"] == 4
+        assert c.call("rez_search", query="mi kukri")["total"] == 3
+        assert c.call("rez_search", query="MI WOMAN GR")["items"][0]["nameHint"]["role"] == "pvModel"
+        assert c.call("rez_search", query="mi .dtx")["items"][0]["nameHint"]["baseCandidate"] is False
+        assert c.call("rez_search", query="mi", literal=True)["total"] == 9
+
+        folder = root / "ModelTextures/PLAYERVIEW"
+        folder.mkdir(parents=True)
+        (folder / "PV-MI_KUCRI.DTX").touch()
+        sample = root / "PV-MI_KUCRI_WOMAN_GR.lta"
+        for slot in (0, 1, 2):
+            sample.write_text(f'(shape "body" (texture-indices ({slot})) (mesh "body" '
+                              '(vertex ((0 0 0)(1 0 0)(0 1 0))) (tri-fs (0 1 2))))', encoding="ascii")
+            resolved = c.call("texture_resolve", **lookup(sample.name))["items"][0]
+            if slot == 2:
+                assert resolved["candidates"][0]["match"] == "miBaseTexture", resolved
+            else:
+                assert not resolved["candidates"], resolved
+
+
 if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["--check-config"]:
@@ -198,6 +302,7 @@ if __name__ == "__main__":
             exe = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent / "server/CFRez.Mcp.exe"
             with TemporaryDirectory(prefix="cf-rez-") as folder:
                 check(exe.resolve(), Path(folder))
+                check_motions(exe.resolve(), Path(folder))
         print("PASS")
     except Exception as exc:
         import traceback

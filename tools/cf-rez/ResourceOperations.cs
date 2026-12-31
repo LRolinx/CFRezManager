@@ -74,8 +74,8 @@ internal sealed partial class ResourceTools
     });
 
     [McpServerTool(Name = "model_export", ReadOnly = false, Destructive = false, OpenWorld = false)]
-    [Description("Export a model as OBJ/MTL with optional unambiguous PNG textures and available rig data into a new folder. Requires CFREZ_EXPORT and confirm=true.")]
-    public CallToolResult Export(string snapshot, int id, bool textures = true, bool confirm = false) =>
+    [Description("Export OBJ/MTL, textures and rig data. Automatically attach compatible declared external animation libraries unless externalMotions=false. Requires CFREZ_EXPORT and confirm=true.")]
+    public CallToolResult Export(string snapshot, int id, bool textures = true, bool confirm = false, bool externalMotions = true) =>
         Run(() =>
         {
             var entry = Lookup(snapshot, id);
@@ -87,7 +87,7 @@ internal sealed partial class ResourceTools
             RezArchiveDirectoryCache.RejectLinks(directory);
             try
             {
-                return ModelExport.Export(index, entry, data, directory, textures);
+                return ModelExport.Export(index, entry, data, directory, textures, externalMotions);
             }
             catch
             {

@@ -1,7 +1,7 @@
 # Native LTB skin checks
 
 To locate a mesh before testing playback, use [cf-rez](../cf-rez/README.md) and check `skinMethod` and `skinError` in the `model_inspect` result.
-The `model_export` tool writes available embedded rig data alongside the OBJ. Check external motion libraries separately in the viewer.
+The `model_export` tool writes embedded and compatible declared external clips to `model.rig.jsonl`. Check `numberedArm` links in `motions.json` and verify their playback in the target scene.
 
 [LTB ↔ LTA conversion](../../README.en.md#file-conversion) uses the v25 skin reader. Compare weights per triangle corner because UV and weight seams can increase the rebuilt vertex count. Matrix palettes can replace direct draws.
 

@@ -1,6 +1,7 @@
 # Character context checks
 
 Use [cf-rez](../cf-rez/README.md) to locate arm models by archive and query CFT fields with `table_query`. Character table and faction pairing are covered by the checks below.
+For a PV-MI model, the slot 2 weapon texture fallback must leave hand and forearm slots untouched.
 
 [Conversion checks](ConversionChecks.cs) cover both LTC storage modes, CSV edits and LTA ↔ LTB round trips. The model fixtures cover rigid parents, UV seams, skin weights, masks, sockets, LODs, edited material slots, animation events, child bindings and rejected inputs. See [File conversion](../../README.en.md#file-conversion).
 
