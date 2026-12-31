@@ -18,7 +18,7 @@ internal static class RezArchiveDirectoryCache
         "RezIndexCache",
         "v1");
 
-    public static bool TryLoad(string filePath, out RezArchive? archive)
+    public static bool TryLoad(string filePath, out RezArchive? archive, string? cacheDirectory = null)
     {
         archive = null;
 
@@ -30,7 +30,7 @@ internal static class RezArchiveDirectoryCache
                 return false;
             }
 
-            string cachePath = GetCachePath(sourceInfo.FullName);
+            string cachePath = GetCachePath(sourceInfo.FullName, cacheDirectory);
             if (!File.Exists(cachePath))
             {
                 return false;
@@ -64,7 +64,7 @@ internal static class RezArchiveDirectoryCache
         }
     }
 
-    public static void TrySave(RezArchive archive)
+    public static void TrySave(RezArchive archive, string? cacheDirectory = null)
     {
         try
         {
@@ -74,8 +74,9 @@ internal static class RezArchiveDirectoryCache
                 return;
             }
 
-            Directory.CreateDirectory(CacheDirectory);
-            string cachePath = GetCachePath(sourceInfo.FullName);
+            string cachePath = GetCachePath(sourceInfo.FullName, cacheDirectory);
+            Directory.CreateDirectory(cacheDirectory ?? CacheDirectory);
+            if (cacheDirectory is not null) RejectLinks(cachePath);
             string tempPath = cachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
             var cacheFile = new RezArchiveCacheFile
             {
@@ -91,7 +92,7 @@ internal static class RezArchiveDirectoryCache
 
             try
             {
-                using (var stream = File.Create(tempPath))
+                using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                     JsonSerializer.Serialize(stream, cacheFile, JsonOptions);
                 File.Move(tempPath, cachePath, overwrite: true);
             }
@@ -105,11 +106,33 @@ internal static class RezArchiveDirectoryCache
         }
     }
 
-    private static string GetCachePath(string sourcePath)
+    internal static void RejectLinks(string path)
+    {
+        string full = Path.GetFullPath(path);
+        int offset = Path.GetPathRoot(full)!.Length;
+        while (offset < full.Length)
+        {
+            int separator = full.IndexOf(Path.DirectorySeparatorChar, offset);
+            string current = separator < 0 ? full : full[..separator];
+            try
+            {
+                if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Reparse points are not allowed.");
+            }
+            catch (FileNotFoundException) { return; }
+            catch (DirectoryNotFoundException) { return; }
+            if (separator < 0) return;
+            offset = separator + 1;
+        }
+    }
+
+    private static string GetCachePath(string sourcePath, string? cacheDirectory)
     {
         byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(sourcePath.ToUpperInvariant()));
         string key = Convert.ToHexString(hash).ToLowerInvariant();
-        return Path.Combine(CacheDirectory, key + ".json");
+        string path = Path.Combine(cacheDirectory ?? CacheDirectory, key + ".json");
+        if (cacheDirectory is not null) RejectLinks(path);
+        return path;
     }
 
     private static RezHeader RestoreHeader(RezHeaderCacheModel header)

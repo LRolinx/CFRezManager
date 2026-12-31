@@ -1,5 +1,7 @@
 # LTB structure audit
 
+For a single indexed LTB, [cf-rez](../cf-rez/README.md) provides paged mesh, bone and animation summaries through `model_inspect`.
+
 For [LTB ↔ LTA](../../README.en.md#file-conversion) round trips, audit the original and rebuilt folders separately with `--channels`. Compare node matrices, sockets, blend masks, keyframes and bindings. Channel offsets, compression and payload hashes may change. Compare decoded samples after expanding constant tracks.
 
 [CF Rez Manager](../../README.en.md) · [Archive and search checks](../ArchiveCheck/README.md)

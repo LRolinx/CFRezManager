@@ -1,5 +1,7 @@
 # Asset Mapping Register
 
+The optional cf-rez service reports primary-slot texture candidates. A path match alone does not establish a confirmed mapping for this register.
+
 `asset-mapping-register.tsv` is a versioned reference record of confirmed model-to-texture slots and table-declared relationships. Published packages include it under `docs/`. The runtime resolver does not load this register; unverified rows do not change export behavior.
 
 ## Preview coverage

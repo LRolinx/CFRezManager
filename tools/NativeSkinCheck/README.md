@@ -1,5 +1,7 @@
 # Native LTB skin checks
 
+To locate a mesh before testing playback, use [cf-rez](../cf-rez/README.md) and check `skinMethod` and `skinError` in the `model_inspect` result.
+
 [LTB ↔ LTA conversion](../../README.en.md#file-conversion) uses the v25 skin reader. Compare weights per triangle corner because UV and weight seams can increase the rebuilt vertex count. Matrix palettes can replace direct draws.
 
 [CF Rez Manager](../../README.en.md) · [Archive and search checks](../ArchiveCheck/README.md)

@@ -17,6 +17,8 @@
     <Compile Remove="Pak-CF\**" />
     <Compile Remove="artifacts\**" />
     <Compile Remove="tools\ArchiveCheck\**" />
+    <Compile Remove="tools\cf-rez\**" />
+    <InternalsVisibleTo Include="CFRez.Mcp" />
     <Compile Remove="tools\LtbStructureAudit\**" />
     <Compile Remove="tools\TextureCopyCheck\**" />
     <Compile Remove="tools\CharacterArmCheck\**" />
@@ -29,7 +31,7 @@
     <Page Remove="artifacts\**" />
   </ItemGroup>
 
-  <ItemGroup>
+  <ItemGroup Condition="'$(BuildingRezService)' != 'true'">
     <None Update="assets\*.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

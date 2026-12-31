@@ -19,6 +19,7 @@ public sealed class RezArchive
     public RezDirectoryNode Root { get; }
     public int DirectoryCount { get; internal set; }
     public int FileCount { get; internal set; }
+    internal bool RejectLinkedShards { get; set; }
 }
 
 public sealed record RezHeader(
@@ -95,16 +96,19 @@ public sealed class RezArchiveReader
 {
     private const int HeaderSize = 168;
     private const int MaxDepth = 128;
-    private const int MaxSplitIndex = 255;
+    internal const int MaxSplitIndex = 255;
     private static readonly Encoding TextEncoding = Encoding.ASCII;
     private readonly record struct ShardHeader(long Size, DateTime Modified, bool IsArchive);
     private static readonly ConcurrentDictionary<string, ShardHeader> ShardHeaders = new(StringComparer.OrdinalIgnoreCase);
 
-    public RezArchive Read(string filePath)
+    public RezArchive Read(string filePath) => Read(filePath, null, rejectLinkedShards: false);
+
+    internal RezArchive Read(string filePath, string? cacheDirectory, bool rejectLinkedShards)
     {
-        if (RezArchiveDirectoryCache.TryLoad(filePath, out RezArchive? cachedArchive) &&
+        if (RezArchiveDirectoryCache.TryLoad(filePath, out RezArchive? cachedArchive, cacheDirectory) &&
             cachedArchive is not null)
         {
+            cachedArchive.RejectLinkedShards = rejectLinkedShards;
             return cachedArchive;
         }
 
@@ -113,7 +117,7 @@ public sealed class RezArchiveReader
 
         var header = ReadHeader(reader);
         var root = new RezDirectoryNode(Path.GetFileName(filePath), "", header.RootDirPos, header.RootDirSize);
-        var archive = new RezArchive(filePath, header, root);
+        var archive = new RezArchive(filePath, header, root) { RejectLinkedShards = rejectLinkedShards };
 
         ParseEntryRange(reader, archive, root, header.RootDirPos, header.RootDirSize, 0, new HashSet<string>());
         if (root.Children.Count == 0 && header.RootDirSize > 0)
@@ -126,7 +130,7 @@ public sealed class RezArchiveReader
             }
         }
 
-        RezArchiveDirectoryCache.TrySave(archive);
+        RezArchiveDirectoryCache.TrySave(archive, cacheDirectory);
         return archive;
     }
 
@@ -156,7 +160,7 @@ public sealed class RezArchiveReader
         ArgumentNullException.ThrowIfNull(archive);
         ArgumentNullException.ThrowIfNull(file);
 
-        string dataPath = ResolveDataFilePath(archive.FilePath, file.Time);
+        string dataPath = ResolveDataFilePath(archive, file.Time);
         var source = new FileStream(dataPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize);
         if (file.DataOffset < 0 ||
             file.Size < 0 ||
@@ -283,8 +287,9 @@ public sealed class RezArchiveReader
         }
     }
 
-    private static string ResolveDataFilePath(string archivePath, int splitIndex)
+    internal static string ResolveDataFilePath(RezArchive archive, int splitIndex)
     {
+        string archivePath = archive.FilePath;
         if (splitIndex <= 0 || splitIndex > MaxSplitIndex)
         {
             return archivePath;
@@ -301,6 +306,8 @@ public sealed class RezArchiveReader
         string candidate = Path.Combine(directory, $"{archiveName}_{splitIndex}{extension}");
         var file = new FileInfo(candidate);
         if (!file.Exists) return archivePath;
+        if (archive.RejectLinkedShards && (file.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Linked REZ shards are not allowed.");
         if (ShardHeaders.TryGetValue(file.FullName, out var cached) &&
             cached.Size == file.Length && cached.Modified == file.LastWriteTimeUtc)
             return cached.IsArchive ? archivePath : candidate;
@@ -495,7 +502,7 @@ public sealed class RezArchiveReader
         string md5 = ReadFixedString(rangeReader, 32);
 
         string extension = DecodeExtension(extensionBytes);
-        string dataPath = ResolveDataFilePath(archive.FilePath, time);
+        string dataPath = ResolveDataFilePath(archive, time);
         long dataLength = string.Equals(dataPath, archive.FilePath, StringComparison.OrdinalIgnoreCase)
             ? fileLength
             : new FileInfo(dataPath).Length;
@@ -618,7 +625,7 @@ public sealed class RezArchiveReader
                 }
 
                 string extension = DecodeExtension(extensionBytes);
-                string dataPath = ResolveDataFilePath(archive.FilePath, time);
+                string dataPath = ResolveDataFilePath(archive, time);
                 long dataLength;
                 try
                 {
@@ -778,7 +785,7 @@ public sealed class RezArchiveReader
             }
 
             string extension = DecodeExtension(extensionBytes);
-            string dataPath = ResolveDataFilePath(archive.FilePath, time);
+            string dataPath = ResolveDataFilePath(archive, time);
             long dataLength = string.Equals(dataPath, archive.FilePath, StringComparison.OrdinalIgnoreCase)
                 ? fileLength
                 : new FileInfo(dataPath).Length;
@@ -834,15 +841,15 @@ public sealed class RezArchiveReader
         return string.IsNullOrEmpty(parent) ? name : $"{parent}/{name}";
     }
 
-    private static void CopyExactly(Stream source, Stream destination, int bytesToCopy)
+    internal static void CopyExactly(Stream source, Stream destination, long bytesToCopy)
     {
         if (bytesToCopy == 0) return;
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Min(bytesToCopy, 128 * 1024));
+        byte[] buffer = ArrayPool<byte>.Shared.Rent((int)Math.Min(bytesToCopy, 128 * 1024));
         try
         {
             while (bytesToCopy > 0)
             {
-                int read = source.Read(buffer, 0, Math.Min(buffer.Length, bytesToCopy));
+                int read = source.Read(buffer, 0, (int)Math.Min(buffer.Length, bytesToCopy));
                 if (read == 0) throw new EndOfStreamException("Unexpected end of REZ file while extracting.");
                 destination.Write(buffer, 0, read);
                 bytesToCopy -= read;
