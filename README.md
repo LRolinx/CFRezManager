@@ -6,7 +6,7 @@ CF Rez Manager 用于浏览、搜索、解包和重新打包 LithTech / CrossFir
 
 角色、皮肤变体和道具批量导出到 Unity 的命令见 [批量模型导出](docs/character-batch.md)。
 
-开发者可单独安装 [cf-rez MCP 服务](tools/cf-rez/README.md)，跨包查询、提取文件或检查模型和贴图。使用自动化客户端时可直接提供[给 AI 的安装和使用说明](tools/cf-rez/AI.md)。
+开发者可单独安装 [cf-rez MCP 服务](tools/cf-rez/README.md)。12 个工具支持跨包搜索、预览、查表、依赖分析、版本对比、文件提取、模型导出和格式转换。另有[给 AI 的安装和使用说明](tools/cf-rez/AI.md)。
 
 ## v1.4.0 更新
 

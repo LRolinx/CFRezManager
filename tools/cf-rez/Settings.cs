@@ -16,6 +16,16 @@ internal static class Settings
         string path = DirectorySetting("CFREZ_CACHE", Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CFRezManager", "cf-rez", "v1"));
         Separate(path, Root());
+        if (HasBaseline) Separate(path, Baseline());
+        return path;
+    }
+
+    private static bool HasBaseline => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CFREZ_BASELINE"));
+
+    internal static string Baseline()
+    {
+        string path = DirectorySetting("CFREZ_BASELINE");
+        Separate(path, Root());
         return path;
     }
 
@@ -23,6 +33,7 @@ internal static class Settings
     {
         string output = DirectorySetting("CFREZ_EXPORT");
         Separate(output, Root());
+        if (HasBaseline) Separate(output, Baseline());
         Separate(output, CacheDirectory());
         return output;
     }

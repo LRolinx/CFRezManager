@@ -8,7 +8,7 @@ internal static class ModelTools
     // The catalogue owns the immutable path list. A refresh replaces the list and its derived index.
     private static readonly ConditionalWeakTable<IReadOnlyList<string>, TextureIndex> TextureIndexes = new();
 
-    private static LithTechModelDocument Decode(string path, byte[] data)
+    internal static LithTechModelDocument Decode(string path, byte[] data)
     {
         string name = Path.GetFileNameWithoutExtension(path);
         LithTechModelDocument? model;
@@ -73,18 +73,30 @@ internal static class ModelTools
         };
     }
 
-    internal static object Resolve(string logicalPath, byte[] data, IReadOnlyList<string> paths, int offset, int limit)
+    internal static Func<int, IReadOnlyDictionary<int, string>> CreateMatcher(
+        LithTechModelDocument model, string logicalPath, IReadOnlyList<string> paths)
     {
-        var model = Decode(logicalPath, data);
         var textures = TextureIndexes.GetValue(paths, static p => new TextureIndex(p));
         string key = Path.ChangeExtension(LithTechResourceHeuristics.NormalizeResourcePath(logicalPath), null);
         int[] slots = model.Meshes.Where(m => m.TextureSlotIndices is { Count: > 0 })
             .Select(m => m.TextureSlotIndices![0]).Distinct().ToArray();
         var family = textures.SceneFamily(key, slots);
+        return index =>
+        {
+            var mesh = model.Meshes[index];
+            int? slot = mesh.TextureSlotIndices is [var primary, ..] ? primary : null;
+            return textures.Find(key, mesh, slot, slots, family);
+        };
+    }
+
+    internal static object Resolve(string logicalPath, byte[] data, IReadOnlyList<string> paths, int offset, int limit)
+    {
+        var model = Decode(logicalPath, data);
+        var match = CreateMatcher(model, logicalPath, paths);
         var items = model.Meshes.Skip(offset).Take(limit).Select((mesh, i) =>
         {
             int? slot = mesh.TextureSlotIndices is [var primary, ..] ? primary : null;
-            var matches = textures.Find(key, mesh, slot, slots, family);
+            var matches = match(offset + i);
             return new
             {
                 index = offset + i, name = Short(mesh.Name), slot, reference = Short(mesh.TexturePath),

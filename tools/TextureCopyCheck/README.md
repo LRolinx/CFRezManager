@@ -1,6 +1,6 @@
 # Texture copy checks
 
-The [cf-rez](../cf-rez/README.md) tool `texture_resolve` lists primary-slot candidates by path. Use the checks below when multiple copies need pixel comparison.
+The [cf-rez](../cf-rez/README.md) tool `texture_resolve` lists primary-slot candidates by path. Use `resource_preview` on each candidate ID to see the first frame, then run the checks below for pixel comparisons.
 
 Use [file conversion](../../README.en.md#file-conversion) to save decoded PNG pixels. LTA → LTB writes slot numbers and render style indices. Keep the external texture files for pixel comparisons.
 

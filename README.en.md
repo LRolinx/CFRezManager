@@ -6,13 +6,13 @@ Batch model and character skin export for Unity are documented in [docs/characte
 
 CF Rez Manager lets you browse, search, extract and repack LithTech and CrossFire REZ archives. It also opens loose files in extracted folders.
 
-Install the optional [cf-rez MCP server](tools/cf-rez/README.md) to search archives, extract files, inspect models and find texture candidates. The [agent setup guide](tools/cf-rez/AI.md) includes installation, verification and example calls.
+The optional [cf-rez MCP server](tools/cf-rez/README.md) provides 12 tools for archive searches, previews, table queries, dependency checks, version comparisons, extraction, model export and format conversion. The [agent setup guide](tools/cf-rez/AI.md) includes installation, verification and example calls.
 
 ```powershell
 .\tools\cf-rez\install.ps1 -ResourceRoot 'D:\Games\CF\rez'
 ```
 
-Merge the generated entry from `tools\cf-rez\bin\installed\mcp.json` or `mcp.toml` into your client settings. Extraction is disabled unless you specify a separate `-ExportDir` at install time.
+Merge the generated entry from `tools\cf-rez\bin\installed\mcp.json` or `mcp.toml` into your client settings. Set `-ExportDir` for extraction, export and conversion. Use `-BaselineRoot` to compare against an older resource directory. Both are optional.
 
 ## v1.4.0 Highlights
 

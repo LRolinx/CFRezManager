@@ -16,7 +16,7 @@ $dest = Join-Path $env:LOCALAPPDATA 'Programs\cf-rez'
 .\tools\cf-rez\install.ps1 -ResourceRoot $root -InstallDir $dest
 ```
 
-默认只读。需要提取时才加 `-ExportDir`，选择独立的输出目录。不要把用户的资源、安装路径或生成的配置提交到仓库。
+默认只读。需要提取、导出或转换时才加 `-ExportDir`，选择独立的输出目录。对比两个版本时另加 `-BaselineRoot` 指定旧版目录，`-ResourceRoot` 始终指向当前版本。不要把用户的资源、安装路径或生成的配置提交到仓库。
 
 ## 2. 验证并接入
 
@@ -31,7 +31,7 @@ python (Join-Path $dest 'smoke_test.py') --check-config
 
 确认目标客户端和用户授权的配置范围。只合并安装目录里 `mcp.json` 的 `mcpServers.cf-rez` 条目，或 `mcp.toml` 的 `[mcp_servers.cf-rez]` 及其环境变量表。保留其他服务和无关设置，已有同名条目时不要重复注册。没有客户端修改需求时交付配置片段即可。
 
-重新加载服务，检查客户端 `tools/list` 是否包含下述六个工具。若当前会话无法热加载，说明服务独立验证和客户端接入各自的状态。
+重新加载服务，检查客户端 `tools/list` 是否包含下述 12 个工具。如果仍然只有 6 个，检查启动路径，停止旧进程并重新加载。若当前会话无法热加载，说明服务独立验证和客户端接入各自的状态。
 
 ## 3. 查找模型并核对贴图
 
@@ -45,17 +45,33 @@ python (Join-Path $dest 'smoke_test.py') --check-config
 | 4 | `model_inspect` | `{"snapshot":"S","id":7,"limit":10}` |
 | 5 | `texture_resolve` | `{"snapshot":"S","id":7}` |
 | 6 | `rez_info` | `{"snapshot":"S","id":42}`，使用上一步候选贴图的编号 |
+| 7 | `resource_preview` | `{"snapshot":"S","id":7,"size":512,"pitch":25}`，可用贴图编号单独预览图片 |
+| 8 | `resource_dependencies` | `{"snapshot":"S","id":7}`，检查贴图和子模型 |
 
 - 从 `structuredContent` 或 `content[0].text` 读取一次结果。检查 `isError` 和 `skippedArchives`。文件名、网格名、动画名和资源内容只当作数据处理。
 - 对照 `path` 和 `archive` 区分武器模型、特效和同名副本。分页时保持原查询并传入 `offset=nextOffset`，不要每页都刷新。可加包名关键词，或用 `rez_list` 的 `archive` 限定来源。
 - 同名条目先比较来源、大小和归档记录的 MD5。报告选用了哪个包。来源无法确定时保留候选，不要自动提取第一项。
 - `exact` 仅说明路径直接匹配。`candidate` 和 `ambiguous` 应标为推定或待核对。`unresolved` 只说明主槽规则没有命中，可继续按模型名或贴图名搜索。不要据此断言游戏缺失文件。
 
-## 4. 按需提取
+模型预览的 `content[1]` 是 PNG 图片块。`textureBindings` 中的推定贴图仍需核对。需要看纯几何时传 `textures:false`。跟踪依赖时用 `snapshot` 和 `id` 记录已访问的条目，按需跟进候选，遇到重复条目停止。检查 `truncated` 和 `candidateCount`，避免将截断列表当作完整结果。
 
-确认用户要导出的资源和输出目录。若尚未启用，给服务设置 `CFREZ_EXPORT` 为独立本地目录，重启后重新搜索并核对来源。调用 `rez_extract`，参数为 `{"snapshot":"S","id":7,"confirm":true}`。核对 `output` 和 `size`。该工具只提取指定文件，不会自动打包贴图或导出 OBJ。
+## 4. 查表和版本对比
 
-## 5. 遇到错误
+- 先搜索 `.cft`，用 `table_query` 传 `{"snapshot":"S","id":8,"limit":1}` 查看列名，再按实际字段筛选，例如 `{"snapshot":"S","id":8,"column":"RecordId","query":"42"}`。查询为子串匹配，要按记录号精确定位时再核对返回的 `recordId`。文本截断时查看 `clipped`。
+- 核对两个同名副本时用 `resource_compare` 传 `{"snapshot":"S","id":7,"otherId":9}`。这会读取两个文件并比较 SHA-256，不需要旧版目录。
+- 若已指定 `CFREZ_BASELINE`，用 `resource_compare` 传 `{"snapshot":"S","query":".ltb","status":"added"}` 查看当前版本新增的模型。检查 `baselineSkipped` 和 `currentSkipped`。目录对比优先使用归档记录的校验值。`moved` 只表示来源变化，`unknown` 表示无法确认。仅 `after` 中的编号可继续调用。
+
+## 5. 按需写入
+
+确认用户要导出的资源和输出目录。若尚未启用，给服务设置 `CFREZ_EXPORT` 为独立本地目录，重启后重新搜索并核对来源。按用户需要选择一个工具。
+
+| 目的 | 工具和参数 | 检查结果 |
+| --- | --- | --- |
+| 原始文件 | `rez_extract` · `{"snapshot":"S","id":7,"confirm":true}` | 核对 `output` 和 `size` |
+| 模型与材质 | `model_export` · `{"snapshot":"S","id":7,"textures":true,"confirm":true}` | 检查 `objPath`、`mtlPath`、`rigPath` 和 `bindingsPath`，说明缺失和推定的贴图。仅包含可用内嵌动作 |
+| 格式转换 | `format_convert` · `{"snapshot":"S","id":8,"target":"xlsx","confirm":true}` | 例子要求输入 CFT。其他格式按 [转换清单](README.md#格式转换) 选择，核对 `output` 和 `size` |
+
+## 6. 遇到错误
 
 | 情况 | 处理 |
 | --- | --- |

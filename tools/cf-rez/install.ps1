@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory = $true)][string]$ResourceRoot,
     [string]$InstallDir = (Join-Path $PSScriptRoot 'bin\installed'),
-    [string]$ExportDir
+    [string]$ExportDir,
+    [string]$BaselineRoot
 )
 $ErrorActionPreference = 'Stop'
 
@@ -28,9 +29,14 @@ $cache = Get-LocalFolderPath (Join-Path $env:LOCALAPPDATA 'CFRezManager\cf-rez\v
 $export = if ($ExportDir) { Get-LocalFolderPath $ExportDir } else { '' }
 $paths = @($root, $dest, $cache)
 if ($export) { $paths += $export }
+$baseline = if ($BaselineRoot) { Get-LocalFolderPath $BaselineRoot } else { '' }
+if ($baseline) {
+    if (-not [IO.Directory]::Exists($baseline)) { throw "Baseline directory does not exist: $baseline" }
+    $paths += $baseline
+}
 foreach ($a in $paths) {
     if (@($paths | Where-Object { ($a + '\').StartsWith($_ + '\', [StringComparison]::OrdinalIgnoreCase) }).Count -gt 1) {
-        throw 'Resource, installation, cache and export directories must be separate.'
+        throw 'Resource, baseline, installation, cache and export directories must be separate.'
     }
 }
 
@@ -44,7 +50,7 @@ foreach ($name in 'smoke_test.py','README.md','AI.md') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $dest
 }
 
-$settings = [ordered]@{ CFREZ_ROOT = $root; CFREZ_EXPORT = $export; CFREZ_CACHE = $cache }
+$settings = [ordered]@{ CFREZ_ROOT = $root; CFREZ_EXPORT = $export; CFREZ_CACHE = $cache; CFREZ_BASELINE = $baseline }
 $config = [ordered]@{ command = $exe; args = @(); env = $settings }
 $json = @{ mcpServers = @{ 'cf-rez' = $config } } | ConvertTo-Json -Depth 6
 $toml = @('[mcp_servers.cf-rez]', ('command = ' + (ConvertTo-Json $exe -Compress)), 'args = []',

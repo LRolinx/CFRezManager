@@ -3,6 +3,7 @@ from base64 import b64decode
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -47,7 +48,9 @@ class Client:
         self.request("ping", {})
         tools = self.request("tools/list", {})["tools"]
         assert {t["name"] for t in tools} == {
-            "rez_search", "rez_list", "rez_info", "rez_extract", "model_inspect", "texture_resolve"}
+            "rez_search", "rez_list", "rez_info", "rez_extract", "model_inspect", "texture_resolve",
+            "resource_preview", "table_query", "resource_dependencies", "model_export", "resource_compare",
+            "format_convert"}
         return tools
 
     def call(self, name, error=False, **arguments):
@@ -55,6 +58,12 @@ class Client:
         assert bool(result.get("isError")) == error, (name, result)
         data = json.loads(result["content"][0]["text"])
         assert data == result["structuredContent"]
+        if name == "resource_preview" and not error:
+            image = result["content"][1]
+            assert image["type"] == "image" and image["mimeType"] == "image/png"
+            png = b64decode(image["data"])
+            assert png.startswith(b"\x89PNG\r\n\x1a\n") and len(png) == data["bytes"]
+            assert struct.unpack_from(">II", png, 16) == (data["width"], data["height"])
         return data
 
 
@@ -69,12 +78,30 @@ def check(executable, work):
         "ClhEZFl2qvetvKa2INIqmw+CPfI2k5vHwi9F9gMd26H6xCFz0w==")
     (root / "one.rez").write_bytes(archive)
     (root / "two.rez").write_bytes(archive)
-    (root / "ModelTextures/body.dtx").write_bytes(b"test")
+    # A 2x2, 24-bit TGA and a one-column CFT referring to it.
+    image = struct.pack("<BBB9xHHBB", 0, 0, 2, 2, 2, 24, 32) + bytes(range(12))
+    (root / "ModelTextures/body.tga").write_bytes(image)
+    table = bytearray(8718)
+    table[:2] = b"su"
+    struct.pack_into("<ii", table, 6, 1, 1)
+    table[14:18] = b"Path"
+    struct.pack_into("<i", table, 8206, 1)
+    value = "ModelTextures/body.tga".encode("utf-16le")
+    table += struct.pack("<iH", 42, len(value)) + value
+    (root / "sample.cft").write_bytes(table)
     model = root / "sample.lta"
     model.write_bytes(b'(shape "sample" (texture-indices (0)) (mesh "body" '
-                      b'(vertex ((0 0 0)(1 0 0)(0 1 0))) (tri-fs (0 1 2)) (texture "ModelTextures/body.dtx")))')
+                      b'(vertex ((0 0 0)(1 0 0)(0 1 0))) (uv ((0 0)(1 0)(0 1))) '
+                      b'(tri-fs (0 1 2)) (texture "ModelTextures/body.tga")))')
+    baseline = work / "baseline"
+    baseline.mkdir()
+    (baseline / "old.txt").write_bytes(b"old")
+    (baseline / "sample.lta").write_bytes(b"x" * model.stat().st_size)
+    (baseline / "one.rez").write_bytes(archive)
+    (baseline / "other.rez").write_bytes(archive)
     output = work / "export"
-    env = dict(os.environ, CFREZ_ROOT=str(root), CFREZ_CACHE=str(work / "cache"), CFREZ_EXPORT=str(output))
+    env = dict(os.environ, CFREZ_ROOT=str(root), CFREZ_CACHE=str(work / "cache"),
+               CFREZ_EXPORT=str(output), CFREZ_BASELINE=str(baseline))
     with Client(executable, env) as c:
         c.initialize()
         first = c.call("rez_list", limit=1)
@@ -91,9 +118,48 @@ def check(executable, work):
         assert c.call("rez_info", **key)["size"] == model.stat().st_size
         assert c.call("model_inspect", **key)["triangleCount"] == 1
         slot = c.call("texture_resolve", **key)["items"][0]
-        assert slot["status"] == "exact" and slot["candidates"][0]["path"] == "ModelTextures/body.dtx"
+        assert slot["status"] == "exact" and slot["candidates"][0]["path"] == "ModelTextures/body.tga"
+        texture = dict(snapshot=key["snapshot"], id=slot["candidates"][0]["id"])
+        shaded = c.call("resource_preview", **key, size=128)
+        plain = c.call("resource_preview", **key, size=128, textures=False)
+        assert shaded["width"] == 128 and shaded["textureBindings"][0]["status"] == "exact"
+        assert not plain["textureBindings"] and plain["bytes"] != shaded["bytes"]
+        assert c.call("resource_preview", **texture)["width"] == 2
+        c.call("resource_preview", **key, size=4096, error=True)
+        cft = dict(snapshot=key["snapshot"], id=c.call("rez_search", query="sample.cft")["items"][0]["id"])
+        row = c.call("table_query", **cft, column="Path", query="BODY")["rows"][0]
+        assert row["recordId"] == 42 and row["values"] == ["ModelTextures/body.tga"]
+        c.call("table_query", **cft, column="unknown", error=True)
+        for resource in (key, cft):
+            dep = c.call("resource_dependencies", **resource)["items"][0]
+            assert dep["status"] == "exact" and dep["candidates"][0]["id"] == texture["id"]
+        assert c.call("resource_compare", **packed_key, otherId=copies["items"][0]["id"])["status"] == "unchanged"
+        assert c.call("resource_compare", **key, otherId=texture["id"])["status"] == "changed"
+        diff = c.call("resource_compare", snapshot=key["snapshot"], limit=2)
+        assert diff["counts"] == {"added": 2, "changed": 1, "moved": 1, "removed": 1}, diff
+        assert diff["nextOffset"] == 2
+        changed = c.call("resource_compare", snapshot=key["snapshot"], status="changed")
+        assert changed["items"][0]["after"][0]["id"] == key["id"]
+        c.call("resource_compare", **key, error=True)
         c.call("rez_extract", **key, error=True)
+        c.call("model_export", **key, error=True)
+        c.call("format_convert", **key, target="ltc", error=True)
         assert not output.exists()
+        obj = c.call("model_export", **key, confirm=True)
+        assert obj["triangleCount"] == 1 and obj["textureCount"] == 1, obj
+        for field in ("objPath", "mtlPath", "bindingsPath"):
+            file = Path(obj[field])
+            assert file.is_relative_to(output) and file.stat().st_size
+        assert "map_Kd" in Path(obj["mtlPath"]).read_text()
+        c.call("model_export", **texture, confirm=True, error=True)
+        assert len(list(output.iterdir())) == 1
+        converted = c.call("format_convert", **texture, target="png", confirm=True)
+        assert Path(converted["output"]).read_bytes().startswith(b"\x89PNG")
+        workbook = c.call("format_convert", **cft, target="xlsx", confirm=True)
+        assert Path(workbook["output"]).read_bytes().startswith(b"PK")
+        ltc = c.call("format_convert", **key, target="ltc", storage="standard", confirm=True)
+        assert Path(ltc["output"]).stat().st_size > 0
+        c.call("format_convert", **key, target="../outside", confirm=True, error=True)
         assert Path(c.call("rez_extract", **packed_key, confirm=True)["output"]).read_bytes() == b"probe"
         target = Path(c.call("rez_extract", **key, confirm=True)["output"])
         assert target.parent == output and target.read_bytes() == model.read_bytes()
@@ -103,16 +169,20 @@ def check(executable, work):
         model.write_bytes(b"changed")
         c.call("model_inspect", **key, error=True)
         cached = {p: p.stat().st_mtime_ns for p in (work / "cache").glob("*.json")}
-        assert len(cached) == 2
+        assert len(cached) == 4
         c.call("rez_list", refresh=True)
         assert all(p.stat().st_mtime_ns == t for p, t in cached.items())
         c.call("rez_info", **key, error=True)
 
     for export in ("", str(root / "unsafe")):
-        with Client(executable, dict(env, CFREZ_EXPORT=export)) as c:
+        with Client(executable, dict(env, CFREZ_EXPORT=export, CFREZ_BASELINE="")) as c:
             c.initialize()
-            page = c.call("rez_search", query=".dtx")
-            c.call("rez_extract", snapshot=page["snapshot"], id=page["items"][0]["id"], confirm=True, error=True)
+            page = c.call("rez_search", query=".tga")
+            item = dict(snapshot=page["snapshot"], id=page["items"][0]["id"])
+            c.call("rez_extract", **item, confirm=True, error=True)
+            c.call("model_export", **item, confirm=True, error=True)
+            c.call("format_convert", **item, target="png", confirm=True, error=True)
+            c.call("resource_compare", snapshot=page["snapshot"], error=True)
     assert not (root / "unsafe").exists()
 
 
